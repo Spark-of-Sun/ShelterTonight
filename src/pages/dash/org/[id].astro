@@ -141,7 +141,7 @@ const needed = steps.filter((s) => !s.optional), doneCount = needed.filter((s) =
       )}
       <StatCards client:load items={stats} />
       {occupancy.length > 0 && <Charts client:only="react" occupancy={occupancy} fresh={freshCounts} />}
-      <div class="table-wrap rise" style="--i:3"><table>
+      <div class="table-wrap stack rise" style="--i:3"><table>
         <thead><tr><th>Shelter</th><th>Group</th><th>Free</th><th>Label visitors see</th><th>Last update</th><th>Check-in</th><th>Manager</th></tr></thead>
         <tbody>
           {approved.flatMap((s: any) => {
@@ -151,14 +151,14 @@ const needed = steps.filter((s) => !s.optional), doneCount = needed.filter((s) =
             return (rows.length ? rows : [null]).map((a: any, i: number) => {
               const f = a ? freshness(a.updated_at) : 'hidden';
               return (
-                <tr>
+                <tr class={i === 0 ? 'first' : ''}>
                   <td>{i === 0 && <><strong>{s.name}</strong><div><a class="small" href={`/poster/${s.id}`}>🖨️ Poster</a></div></>}</td>
-                  <td>{a ? a.grp : '—'}</td>
-                  <td>{a ? <><strong>{a.free_count}</strong> / {a.capacity} {a.unit}<div class="bar" style="width:6rem;margin-top:.3rem"><i style={`width:${a.capacity ? (a.free_count / a.capacity) * 100 : 0}%`}></i></div></> : <span class="muted">No capacity set</span>}</td>
-                  <td>{f === 'confirmed' ? <span class="pill ok">✅ Confirmed</span> : f === 'callFirst' ? <span class="pill warn">⚠️ Call first</span> : <span class="pill bad">⏰ Overdue: hidden</span>}</td>
-                  <td>{a ? <>{ageText(a.updated_at, t)}<div class="muted small">{a.updated_by_name ?? ''}</div></> : '—'}</td>
-                  <td>{i === 0 && (st?.status === 'closed' ? <span class="pill bad">Closed{st.reason ? `: ${st.reason}` : ''}</span> : <span class="pill ok">Open</span>)}</td>
-                  <td>{i === 0 && <>{mg.map((m: any) => m.display_name || m.invite_email).join(', ') || '—'}{mg.length === 0 && <div><span class="pill warn">Needs a manager</span></div>}</>}</td>
+                  <td data-l="Group">{a ? a.grp : '—'}</td>
+                  <td data-l="Free">{a ? <><strong>{a.free_count}</strong> / {a.capacity} {a.unit}<div class="bar" style="width:6rem;margin-top:.3rem"><i style={`width:${a.capacity ? (a.free_count / a.capacity) * 100 : 0}%`}></i></div></> : <span class="muted">No capacity set</span>}</td>
+                  <td data-l="Visitors see">{f === 'confirmed' ? <span class="pill ok">✅ Confirmed</span> : f === 'callFirst' ? <span class="pill warn">⚠️ Call first</span> : <span class="pill bad">⏰ Overdue: hidden</span>}</td>
+                  <td data-l="Updated">{a ? <>{ageText(a.updated_at, t)}<div class="muted small">{a.updated_by_name ?? ''}</div></> : '—'}</td>
+                  <td data-l="Check-in">{i === 0 && (st?.status === 'closed' ? <span class="pill bad">Closed{st.reason ? `: ${st.reason}` : ''}</span> : <span class="pill ok">Open</span>)}</td>
+                  <td data-l="Manager">{i === 0 && <>{mg.map((m: any) => m.display_name || m.invite_email).join(', ') || '—'}{mg.length === 0 && <div><span class="pill warn">Needs a manager</span></div>}</>}</td>
                 </tr>
               );
             });

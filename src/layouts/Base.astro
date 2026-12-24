@@ -22,7 +22,7 @@ const isGet = Astro.request.method === 'GET';
 <style is:global>
 /* Daidai-iro (橙色), the traditional Japanese orange, with indigo ink on white. White text on daidai is only 2.9:1, so it
    always carries ink, and text links use a deeper orange. The header is a noren: the cloth hung over an open door. */
-:root{--ink:#1d2b36;--muted:#536270;--line:#d5dbe0;--bg:#fff;--card:#fff;--daidai:#ee7800;--on:#1d2b36;--soft:#fff0e0;--accent:#a84300;--ok:#17643f;--warn:#7a5200;--bad:#a4161a;font-size:17px}
+:root{color-scheme:only light;--ink:#1d2b36;--muted:#536270;--line:#d5dbe0;--bg:#fff;--card:#fff;--daidai:#ee7800;--on:#1d2b36;--soft:#fff0e0;--accent:#a84300;--ok:#17643f;--warn:#7a5200;--bad:#a4161a;font-size:17px}
 html.big{font-size:21px}
 *{box-sizing:border-box}
 body{margin:0;font:1rem/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--bg)}
@@ -100,6 +100,31 @@ footer h2{margin:0 0 .75rem}
 .wx{background:#7a1420;color:#fff;border-radius:12px;padding:.75rem 1rem;margin:1rem 0}
 .wx p{margin:0}
 .wx .src{font-size:.85rem;opacity:.9}
+.few{display:none} .nw{white-space:nowrap}
+/* Three layouts, picked by screen width: PC (over 600px, the rules above), phone (up to 600px), small phone (under 360px).
+   Phone: one short header, so the search is on the first screen; compact cards. */
+@media (max-width:600px){
+main{padding:.75rem 1rem} h1{font-size:1.4rem;margin:.25rem 0 .75rem}
+.emg{font-size:min(.9rem,4.2vw)} .emg div{display:grid;grid-template-columns:repeat(3,auto);justify-content:space-between;gap:0 .5rem;padding:.15rem 1rem}
+.emg a{padding:.35rem 0;white-space:nowrap} .emg a:last-child{grid-column:1/-1}
+.demo{font-size:.82rem;line-height:1.35;padding:.35rem 1rem} .demo a{display:none}
+.top{padding:.4rem 1rem;gap:.2rem .6rem} .brand{font-size:1.15rem;padding:.4rem 0}
+.prefs{gap:.8rem;font-size:.88rem;align-items:center} .prefs a{padding:.6rem 0;white-space:nowrap} .prefs .try{padding:.5rem .6rem}
+.many{display:none} .few{display:inline}
+header.noren{padding-bottom:.8rem} header.noren::after{height:.7rem}
+.card{padding:.85rem} .card .way{display:none}
+.card .pill{font-size:.76rem;border-radius:14px;padding:.12rem .45rem}
+.trio{flex-wrap:nowrap;gap:.4rem} .trio .btn{flex:1 1 0;min-width:0;flex-direction:column;gap:.1rem;padding:.4rem .15rem;font-size:.88rem;line-height:1.2}
+.card .notice{padding:.6rem .8rem;margin-top:.75rem}
+.tabs button{flex:1}
+input[type],select,textarea{font-size:max(16px,1rem)}
+footer{margin-top:1.5rem}
+}
+html.big .prefs,html.big .top,html.big .trio{flex-wrap:wrap} html.big .trio .btn{flex:1 1 7rem}
+@media (max-width:600px){html.big .emg{font-size:.9rem} html.big .emg div{display:flex;gap:0 1rem;justify-content:flex-start} html.big .emg a{white-space:normal}}
+/* Small phone */
+@media (max-width:359px){main{padding:.6rem .75rem}.top,.emg div{padding-inline:.75rem}h1{font-size:1.25rem}.three label{font-size:.95rem;padding:.6rem .2rem}.three span{font-size:2rem}.trio .btn{font-size:.8rem}.more .btn{font-size:.82rem;padding:.4rem .45rem}.totals dd{font-size:1.8rem}
+.brand{font-size:1.02rem}.prefs{gap:.55rem;font-size:.8rem}.prefs .try{padding:.5rem .45rem}.top{column-gap:.4rem}}
 </style>
 <slot name="head" />
 </head>
@@ -115,10 +140,10 @@ footer h2{margin:0 0 .75rem}
 <header class="noren"><div class="top">
   <a class="brand" href="/">ShelterTonight</a>
   <div class="prefs">
-    <a class="try" href={demo ? '/?mode=live' : '/?mode=demo'}>{demo ? t.liveMode : t.demoMode}</a>
+    <a class="try" href={demo ? '/?mode=live' : '/?mode=demo'} aria-label={demo ? t.liveMode : t.demoMode}><span class="many">{demo ? t.liveMode : t.demoMode}</span><span class="few" aria-hidden="true">{demo ? t.liveShort : t.demoShort}</span></a>
     {isGet && <>
     <a href={withParam('lang', lang === 'es' ? 'en' : 'es')} lang={lang === 'es' ? 'en' : 'es'}>{lang === 'es' ? 'English' : 'Español'}</a>
-    <a href={withParam('big', big ? '0' : '1')}>{big ? t.normalText : t.bigText}</a>
+    <a href={withParam('big', big ? '0' : '1')} aria-label={big ? t.normalText : t.bigText}><span class="many">{big ? t.normalText : t.bigText}</span><span class="few" aria-hidden="true">{big ? 'A−' : 'A+'}</span></a>
     </>}
   </div>
 </div></header>

@@ -83,7 +83,7 @@ const gapCounts = Object.entries((gaps ?? []).reduce((m: any, x: any) => { const
           <span class={`pill ${tone}`} style="font-size:.85rem">{label}</span>
         </header>
 
-        <div class="grid cols-2" style="margin:1rem 0;gap:.6rem">
+        <div class="grid cols-2 facts" style="margin:1rem 0;gap:.6rem">
           {[['🙋', 'Requested by', applicant(o) ? `${applicant(o).email}${applicant(o).confirmed ? '' : ' (not confirmed)'}` : null],
             ['🔐', 'Admin sign-in', adminOf(o) ? `${adminOf(o).invite_email}${adminOf(o).user_id ? '' : ' (invited, not signed in yet)'}` : null],
             ['🌐', 'Website', o.website ? <a href={webLink(o.website)} rel="noopener" target="_blank">{o.website.replace(/^https?:\/\//, '')} ↗</a> : null],

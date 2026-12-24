@@ -53,7 +53,7 @@ const shareText = `${s.name}\n${s.address}${s.city ? ', ' + s.city : ''}\n${phon
     })}
     <p style="margin:.5rem 0 0">{closed ? null : d.intake.has_hours ? (d.intake.open_now ? (d.intake.closing_soon ? <span class="pill warn">⏳ {t.closingSoon}</span> : <span class="pill ok">🟢 {t.openIntake}</span>) : <span class="pill bad">🔴 {t.closedIntake}</span>) : null}</p>
     <div class="actions">
-      {s.phone && <a class="btn" href={tel(s.phone)}>📞 {t.call} {s.phone}</a>}
+      {s.phone && <a class="btn" href={tel(s.phone)}>📞 {t.call} <span class="nw">{s.phone}</span></a>}
       <a class="btn alt" href={mapsLink(s.lat, s.lng)} rel="noopener">🗺️ {t.directions}</a>
     </div>
     <p class="muted" style="margin-bottom:0">{t.noHold}</p>

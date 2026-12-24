@@ -13,7 +13,7 @@ const isFull = fr !== 'hidden' && s.free_count === 0;
 ---
 <article class="card">
   <h3>{s.name}</h3>
-  <div class="muted">{s.org_name} · 📏 {s.distance_mi.toFixed(1)} mi {t.straight}</div>
+  <div class="muted">{s.org_name} · <span class="nw">📏 {s.distance_mi.toFixed(1)} mi <span class="many">{t.straight}</span></span></div>
   <p style="margin:.5rem 0">
     {s.free_count == null || fr === 'hidden'
       ? <span class="beds">📞 {t.callCheck}</span>
@@ -35,17 +35,17 @@ const isFull = fr !== 'hidden' && s.free_count === 0;
           : <span class="pill ok">🟢 {t.openIntake}{s.today_start !== s.today_end && ` · ${t.closes} ${clock(s.today_end, lang)}`}</span>
         : s.opens_in !== null && s.opens_in <= TONIGHT_MIN
           ? <span class="pill warn">🕕 {t.opens} {clockAt(s.opens_at, s.timezone, lang)}{s.closes_in !== null && `–${clockAt(s.closes_at, s.timezone, lang)}`}</span>
-          : <span class="pill bad">🔴 {t.closedIntake}{s.today_start && ` · ${t.opens} ${clock(s.today_start, lang)}–${clock(s.today_end, lang)}`}</span>}
+          : <span class="pill bad">🔴 {t.closedIntake}{s.today_start && <> · {t.opens} <span class="nw">{clock(s.today_start, lang)}–{clock(s.today_end, lang)}</span></>}</span>}
   </p>
   <p style="margin:.5rem 0">📍 {s.address}{s.city ? `, ${s.city}` : ''}
     {s.landmark && <><br />🏛️ {s.landmark}</>}
     {s.bus_route && <><br />🚌 {s.bus_stop ? `${s.bus_stop}: ` : ''}{s.bus_route}</>}
   </p>
-  {s.directions && <p class="muted" style="margin:.25rem 0">🧭 {s.directions}</p>}
-  <div class="actions">
-    {s.phone && <a class="btn" href={tel(s.phone)}>📞 {t.call}</a>}
-    <a class="btn alt" href={mapsLink(s.lat, s.lng)} rel="noopener">🗺️ {t.directions}</a>
-    <a class="btn alt" href={`${shelterPath(s)}?g=${group}`}>ℹ️ {t.details}</a>
+  {s.directions && <p class="muted way" style="margin:.25rem 0">🧭 {s.directions}</p>}
+  <div class="actions trio">
+    {s.phone && <a class="btn" href={tel(s.phone)}><span>📞</span> {t.call}</a>}
+    <a class="btn alt" href={mapsLink(s.lat, s.lng)} rel="noopener"><span>🗺️</span> {t.directions}</a>
+    <a class="btn alt" href={`${shelterPath(s)}?g=${group}`}><span>ℹ️</span> {t.details}</a>
   </div>
   {alts.length > 0 && (
     <div class="notice" style="margin-bottom:0">
@@ -54,7 +54,7 @@ const isFull = fr !== 'hidden' && s.free_count === 0;
         {alts.map((a) => (
           <li><a href={`${shelterPath(a)}?g=${group}`}>{a.name}</a> · {a.distance_mi.toFixed(1)} mi
             {a.free_count != null && freshness(a.updated_at) !== 'hidden' && ` · ${a.free_count} ${t.free}`}
-            {a.phone && <> · <a href={tel(a.phone)}>📞 {a.phone}</a></>}</li>
+            {a.phone && <> · <a class="nw" href={tel(a.phone)}>📞 {a.phone}</a></>}</li>
         ))}
       </ul>
     </div>

@@ -12,7 +12,7 @@ const lines = [
   <h1>🆘 {t.moreHelp}</h1>
   <p class="notice">{t.basics}</p>
   {lines.map(([n, shown, label]) => (
-    <a class="btn alt" style="width:100%;justify-content:space-between;margin:.4rem 0" href={`tel:${n}`}><span>📞 {shown}</span><span style="font-weight:400">{label}</span></a>
+    <a class="btn alt" style="width:100%;justify-content:space-between;flex-wrap:wrap;margin:.4rem 0" href={`tel:${n}`}><span class="nw">📞 {shown}</span><span style="font-weight:400;text-align:right;flex:1 1 7rem">{label}</span></a>
   ))}
   <h2>🌦️ {t.weather}</h2>
   <p><a href="https://www.weather.gov/sew/" rel="noopener">{t.weatherLink}</a></p>

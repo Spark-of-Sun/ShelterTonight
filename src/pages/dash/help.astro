@@ -33,9 +33,9 @@ const faq = [
       </div>
     ))}
   </div>
-  <div class="table-wrap rise" style="--i:3;margin-bottom:1.25rem"><table>
+  <div class="table-wrap stack rise" style="--i:3;margin-bottom:1.25rem"><table>
     <thead><tr><th>Action</th><th>🏢 Admin</th><th>🛏️ Manager</th><th>Note</th></tr></thead>
-    <tbody>{rows.map(([a, ad, mg, note]) => <tr><td>{a}</td><td>{ad ? '✅' : '—'}</td><td>{mg ? '✅' : '—'}</td><td class="muted small">{note === 'developer' ? '🛠️ Developers only' : note}</td></tr>)}</tbody>
+    <tbody>{rows.map(([a, ad, mg, note]) => <tr class="first"><td><strong>{a}</strong></td><td data-l="🏢 Admin">{ad ? '✅' : '—'}</td><td data-l="🛏️ Manager">{mg ? '✅' : '—'}</td><td class="muted small wide">{note === 'developer' ? '🛠️ Developers only' : note}</td></tr>)}</tbody>
   </table></div>
   <div class="card rise" style="--i:4"><h2>Common questions</h2>
     {faq.map(([q, a]) => <details style="padding:.6rem 0;border-top:1px dashed var(--line)"><summary style="cursor:pointer;font-weight:800">{q}</summary><p class="muted" style="margin:.4rem 0 0">{a}</p></details>)}
