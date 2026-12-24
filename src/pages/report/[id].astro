@@ -9,8 +9,10 @@ const { id } = Astro.params;
 const t = dict(Astro.locals.lang);
 if (!isShelterRef(id)) return Astro.redirect('/');
 let result: string | null = null;
+let reason = '', note = '';   // kept, so nobody has to write it again when sending fails
 if (Astro.request.method === 'POST') {
   const fd = await Astro.request.formData();
+  reason = String(fd.get('reason') ?? ''); note = String(fd.get('note') ?? '').slice(0, 500);
   let addr: string | undefined; try { addr = Astro.clientAddress; } catch {}
   const check = checkHuman(Astro.request, fd, id, clientIp(Astro.request, addr));
   if (check === 'drop') result = 'ok';
@@ -18,7 +20,7 @@ if (Astro.request.method === 'POST') {
   else if (check === 'retry') result = 'error';
   else {
     const { data, error } = await anon().rpc('submit_report', {
-      p_shelter: id, p_reason: String(fd.get('reason') ?? ''), p_note: String(fd.get('note') ?? '').slice(0, 500),
+      p_shelter: id, p_reason: reason, p_note: note,
     });
     result = error ? 'error' : data;
   }
@@ -37,10 +39,10 @@ const reasons = [['full', t.rFull], ['closed', t.rClosed], ['wrong_address', t.r
       <input type="hidden" name="t" value={token} />
       <div aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden"><label>Website <input type="text" name="website" tabindex="-1" autocomplete="off" /></label></div>
       <fieldset style="border:0;padding:0"><legend><strong>{t.reportWhy}</strong></legend>
-        <div class="big-choice">{reasons.map(([v, l]) => <label><input type="radio" name="reason" value={v} required /> {l}</label>)}</div>
+        <div class="big-choice">{reasons.map(([v, l]) => <label><input type="radio" name="reason" value={v} required checked={reason === v} /> {l}</label>)}</div>
       </fieldset>
       <label class="f" for="note">{t.note}</label>
-      <textarea id="note" name="note" maxlength="500"></textarea>
+      <textarea id="note" name="note" maxlength="500">{note}</textarea>
       <p><button type="submit">📨 {t.send}</button></p>
     </form>
   )}

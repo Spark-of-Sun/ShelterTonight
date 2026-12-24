@@ -13,14 +13,15 @@ const api = Astro.url.searchParams.get('for') === 'api';
 const goTo = org ? '/dash/apply' : api ? '/dash/api-keys' : '';
 const next = goTo ? `&next=${goTo}` : '';
 const signIn = goTo ? `/login?next=${goTo}` : '/login';
-let error = '';
+let error = '', email = '', name = '';
 let sent = false;
 if (Astro.request.method === 'POST') {
   const fd = await Astro.request.formData();
+  email = String(fd.get('email') ?? '').trim(); name = String(fd.get('name') ?? '').trim().slice(0, 100);
   const password = String(fd.get('password') ?? '');
   if (password.length < 12) error = msg.PASSWORD_TOO_SHORT;
   else {
-    const r = await signUp(String(fd.get('email') ?? '').trim(), password, String(fd.get('name') ?? '').trim().slice(0, 100), `${Astro.url.origin}/login?verified=1${next}`);
+    const r = await signUp(email, password, name, `${Astro.url.origin}/login?verified=1${next}`);
     if (r.error) error = msg[r.error] ?? 'Sign-up failed. Please try again.';
     else sent = true;
   }
@@ -45,9 +46,9 @@ if (Astro.request.method === 'POST') {
             {error && <div class="notice bad" role="alert">⚠️ {error}</div>}
             <form method="post">
               <label class="f" for="name">Your name</label>
-              <input id="name" name="name" type="text" autocomplete="name" required maxlength="100" />
+              <input id="name" name="name" type="text" autocomplete="name" value={name} required maxlength="100" />
               <label class="f" for="email">{api ? 'Email' : 'Work email'}</label>
-              <input id="email" name="email" type="email" autocomplete="email" required />
+              <input id="email" name="email" type="email" autocomplete="email" value={email} required />
               <label class="f" for="password">Password <span class="muted">(12+ characters)</span></label>
               <input id="password" name="password" type="password" autocomplete="new-password" minlength="12" required />
               <button class="btn" type="submit" style="width:100%;margin-top:1.25rem">Create account →</button>

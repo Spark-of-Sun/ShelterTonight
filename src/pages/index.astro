@@ -21,7 +21,7 @@ const g = Astro.url.searchParams.get('g') ?? '';
     <div class="actions"><a class="btn" href="tel:211">{t.call} 211</a><a class="btn alt" href="/?mode=demo">{t.seeDemo}</a><a class="btn alt" href="/request-access">{t.addShelter}</a></div></div>}
   {err === 'zip' && <p class="notice bad" role="alert">⚠️ {t.badZip}</p>}
   {!empty && <form id="find" method="get" action="/results">
-    {demo && <input type="hidden" name="mode" value="demo" />}
+    <input type="hidden" name="mode" value={demo ? 'demo' : 'live'} />
     <fieldset style="border:0;padding:0;margin:0">
       <legend><h2 style="margin-top:0">{t.who}</h2></legend>
       <div class="big-choice three">
@@ -45,6 +45,8 @@ const g = Astro.url.searchParams.get('g') ?? '';
       var f = document.getElementById('find'), b = document.getElementById('loc'), m = document.getElementById('locmsg');
       if (!navigator.geolocation) return;
       b.style.display = '';
+      // Coming back with the Back button shows the page as it was left: make the text box work again.
+      addEventListener('pageshow', function () { f.q.disabled = false; f.lat.disabled = f.lng.disabled = true; f.method = 'get'; f.action = '/results'; m.hidden = true; });
       b.onclick = function () {
         if (!f.querySelector('input[name=g]:checked')) { m.hidden = false; m.textContent = pick; return; }
         m.hidden = false; m.textContent = locating;
@@ -52,7 +54,7 @@ const g = Astro.url.searchParams.get('g') ?? '';
           // Rounded to about 1 km and sent in the form body, so it does not appear in web addresses or logs.
           f.lat.disabled = f.lng.disabled = false;
           f.lat.value = p.coords.latitude.toFixed(2); f.lng.value = p.coords.longitude.toFixed(2);
-          f.q.disabled = true; f.method = 'post'; f.submit();
+          f.q.disabled = true; f.method = 'post'; f.action = '/results?mode=' + f.mode.value; f.submit();
         }, function () { m.textContent = fail; f.q.focus(); }, { timeout: 15000, maximumAge: 600000 });
       };
     })();

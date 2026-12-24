@@ -15,10 +15,11 @@ export const onRequest = defineMiddleware(async (ctx, next) => {
     return res;
   }
   // Preferences: language and large text, kept in cookies so everything works without JavaScript.
-  const qLang = url.searchParams.get('lang');
-  if (qLang === 'en' || qLang === 'es') cookies.set('lang', qLang, { path: '/', maxAge: 31536000, sameSite: 'lax' });
-  const qBig = url.searchParams.get('big');
-  if (qBig === '1' || qBig === '0') cookies.set('big', qBig, { path: '/', maxAge: 31536000, sameSite: 'lax' });
+  const pick = (k: string, ok: string[]) => { const x = url.searchParams.get(k); return x !== null && ok.includes(x) ? x : null; };
+  const qLang = pick('lang', ['en', 'es']);
+  if (qLang) cookies.set('lang', qLang, { path: '/', maxAge: 31536000, sameSite: 'lax' });
+  const qBig = pick('big', ['0', '1']);
+  if (qBig) cookies.set('big', qBig, { path: '/', maxAge: 31536000, sameSite: 'lax' });
   // Live or Demo. The default is in lib/site.ts. The other choice lasts until the browser closes, so a borrowed phone goes back.
   const q = url.pathname === '/demo' ? 'demo' : url.searchParams.get('mode');
   const qMode = q === 'demo' || q === 'live' ? q : null;

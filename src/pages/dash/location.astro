@@ -32,6 +32,7 @@ const tri = (v: FormDataEntryValue | null) => (v === 'yes' ? true : v === 'no' ?
 
 let error = '';
 let saved = '';
+let pinNote = '';
 let typed: FormData | null = null;   // after an error, show what was typed, not the old values
 const copy = Astro.request.method === 'POST' ? Astro.request.clone() : null;
 if (Astro.request.method === 'POST') {
@@ -45,10 +46,15 @@ if (Astro.request.method === 'POST') {
     row.state = (row.state ?? 'WA').toUpperCase();
     if (row.state !== s?.state) row.timezone = zoneOf(row.state) ?? 'America/Los_Angeles';
     if (!zoneOf(row.state)) error = 'Enter the two-letter US state, for example WA.';
-    let lat = Number(fd.get('lat')), lng = Number(fd.get('lng'));
-    if (!fd.get('lat') || !Number.isFinite(lat) || !Number.isFinite(lng)) {
+    const latT = g('lat'), lngT = g('lng');
+    let lat = Number(latT), lng = Number(lngT);
+    // A new ZIP code with the old map point still in the boxes: the pin has to move with the address.
+    const moved = !!s && row.zip !== s.zip && lat === s.lat && lng === s.lng;
+    if (!!latT !== !!lngT) error = 'Enter both latitude and longitude, or leave both empty.';
+    else if (latT && !moved) { if (!(lat >= 17 && lat <= 72 && lng >= -180 && lng <= -64)) error = 'The map point is not in the United States. Check the latitude and longitude.'; }
+    else {
       const { data: z } = await anon().from('zip_codes').select('lat,lng').eq('zip', row.zip ?? '').maybeSingle();
-      if (z) { lat = z.lat; lng = z.lng; } else error = 'Enter a valid ZIP code or the map point (latitude and longitude).';
+      if (z) { lat = z.lat; lng = z.lng; if (moved) pinNote = ' The map point moved to the center of the new ZIP code.'; } else error = 'Enter a valid ZIP code or the map point (latitude and longitude).';
     }
     row.lat = lat; row.lng = lng;
   }
@@ -59,10 +65,15 @@ if (Astro.request.method === 'POST') {
     if (r.error) error = r.error.code === '42501' || r.error.code === 'WRITE_CONFLICT' ? 'Only an organization admin can change the address or groups served.' : 'Not saved. Check the required fields.';
     else {
       const sid = r.data.id;
-      // Same check-in window every day (exceptions go in the note).
+      // Same check-in window every day (exceptions go in the note). Untouched times are left alone, so a shelter
+      // with different hours on some days keeps them.
       const start = g('start'), end = g('end');
-      await db.from('shelter_hours').delete().eq('shelter_id', sid);
-      if (start && end) await db.from('shelter_hours').insert([0, 1, 2, 3, 4, 5, 6].map((d) => ({ shelter_id: sid, day: d, intake_start: start, intake_end: end })));
+      let badHours = false;
+      if ((start ?? '') !== (g('was_start') ?? '') || (end ?? '') !== (g('was_end') ?? '')) {
+        const h = start && end ? await db.from('shelter_hours').upsert([0, 1, 2, 3, 4, 5, 6].map((d) => ({ shelter_id: sid, day: d, intake_start: start, intake_end: end })), { onConflict: 'shelter_id,day' })
+          : await db.from('shelter_hours').delete().eq('shelter_id', sid);
+        badHours = !!h.error;
+      }
       let badCap = '';
       if (isAdmin) for (const grp of ['men', 'women', 'families']) {
         const c = String(fd.get(`cap_${grp}`) ?? '').trim();
@@ -70,14 +81,17 @@ if (Astro.request.method === 'POST') {
         if (c !== before || String(fd.get(`unit_${grp}`)) !== String(fd.get(`wasunit_${grp}`)))
           { const k = await db.rpc('set_capacity', { p_shelter: sid, p_grp: grp, p_capacity: c === '' ? null : Number(c), p_unit: String(fd.get(`unit_${grp}`) ?? 'beds') }); if (k.error || k.data?.result !== 'ok') badCap = grp; }
       }
-      if (!id) return Astro.redirect(isAdmin ? `/dash/org/${orgId}?tab=locations` : '/dash/shelters');
-      if (badCap) error = `Details saved, but not the capacity for ${badCap}. Use a whole number from 0 to 2000.`; else saved = 'Saved.';
+      if (!id) return Astro.redirect(badCap || badHours ? `/dash/location?id=${sid}&check=${badHours ? 'hours' : badCap}` : `/dash/org/${orgId}?tab=locations`);
+      if (badHours) error = 'Details saved, but not the check-in times. Please try again.';
+      else if (badCap) error = `Details saved, but not the capacity for ${badCap}. Use a whole number from 0 to 2000.`; else saved = `Saved.${pinNote}`;
       s = (await db.from('shelters').select('*').eq('id', id).single()).data;
     }
   }
 }
+const check = Astro.url.searchParams.get('check');
+if (Astro.request.method !== 'POST' && check) error = check === 'hours' ? 'The location was added, but not its check-in times. Enter them again.' : 'The location was added, but not every capacity. Use whole numbers from 0 to 2000.';
 if (Astro.request.method === 'POST' && error) typed = await copy!.formData();
-const { data: hrs } = id ? await db.from('shelter_hours').select('*').eq('shelter_id', id).limit(1) : { data: [] };
+const { data: hrs } = id ? await db.from('shelter_hours').select('*').eq('shelter_id', id).order('day').limit(1) : { data: [] };
 const { data: caps } = id ? await db.from('availability').select('grp, capacity, unit').eq('shelter_id', id) : { data: [] };
 const cap = (g: string) => (caps ?? []).find((c: any) => c.grp === g);
 const val = (k: string, now: any = s?.[k]) => (typed?.has(k) ? String(typed.get(k)) : now ?? '');
@@ -105,6 +119,7 @@ const lockSensitive = !!id && !isAdmin;
         <label class="f">Check-in opens<input type="time" name="start" value={val('start', hrs?.[0]?.intake_start?.slice(0, 5))} /></label>
         <label class="f">Check-in closes<input type="time" name="end" value={val('end', hrs?.[0]?.intake_end?.slice(0, 5))} /></label>
       </div>
+      <input type="hidden" name="was_start" value={hrs?.[0]?.intake_start?.slice(0, 5) ?? ''} /><input type="hidden" name="was_end" value={hrs?.[0]?.intake_end?.slice(0, 5) ?? ''} />
       <p class="muted">Closing earlier than opening means it runs past midnight. Same time for both means open all day.</p>
       <label class="f">ID or referral
         <select name="id_policy"><option value="">Not provided</option>{[['none', 'No ID needed'], ['id', 'Photo ID needed'], ['referral', 'Referral needed'], ['id_or_referral', 'ID or referral']].map(([v, l]) => <option value={v} selected={val('id_policy') === v}>{l}</option>)}</select></label>

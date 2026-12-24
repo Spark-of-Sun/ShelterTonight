@@ -22,6 +22,7 @@ if (Astro.request.method === 'POST') {
   if (a === 'admin' && !r?.error && r?.data?.result === 'ok') {
     const who = String(fd.get('email')).trim(), sent = (await sendInviteEmail(Astro.url.origin, who, '')).status;
     mail = sent === 'sent' ? `${who} is the new admin. We emailed a link to choose a password.` : sent === 'existing' ? `${who} is the new admin. They already have an account and see it at their next sign-in.`
+      : sent === 'unsent' ? `${who} is the new admin, but the email could not be sent. Ask them to open /forgot and enter this address.`
       : `${who} is the new admin, but the email could not be sent. Ask them to sign up at /signup with this address.`;
   }
   const result = r?.error ? 'error' : r?.data?.result;
@@ -29,7 +30,8 @@ if (Astro.request.method === 'POST') {
   flash = result === 'ok' ? { kind: 'ok', text: done[a] } : { kind: 'bad', text: result === 'reason_required' ? 'Write a reason to reject or suspend.' : 'Not saved. Please try again.' };
 }
 
-const filter = Astro.url.searchParams.get('status') ?? 'pending';
+const askedFor = Astro.url.searchParams.get('status') ?? '';
+const filter = ['approved', 'stopped', 'all'].includes(askedFor) ? askedFor : 'pending';
 const [{ data: orgs }, { data: gaps }, { data: people }, { data: admins }] = await Promise.all([
   db.from('organizations').select('*').order('created_at', { ascending: false }),
   db.from('search_gaps').select('area, grp, filters').gte('at', new Date(Date.now() - 30 * 864e5).toISOString()).limit(1000),
@@ -46,11 +48,13 @@ const groups: Record<string, (o: any) => boolean> = {
   all: () => true,
 };
 const tabs: [string, string][] = [['pending', '🕓 Needs review'], ['approved', '✅ Approved'], ['stopped', '⛔ Rejected / suspended'], ['all', '📚 All']];
-const shown = all.filter(groups[filter] ?? groups.pending);
+const shown = all.filter(groups[filter]);
 const statusPill: Record<string, [string, string]> = {
   submitted: ['pri', '📨 Submitted'], checking: ['vio', '🔎 Checking'], approved: ['ok', '✅ Approved'],
   rejected: ['bad', '❌ Rejected'], suspended: ['bad', '⛔ Suspended'], closed: ['', '🔒 Closed'],
 };
+// Applicants type this themselves: only a normal web address becomes a link.
+const webLink = (w: string) => (/^https?:\/\//i.test(w) ? w : `https://${w.replace(/^[a-z]+:\/*/i, '')}`);
 const typeIcon: Record<string, string> = { nonprofit: '💚', government: '🏛️', faith: '🕊️', community: '🤝' };
 const initials = (n: string) => n.split(/\s+/).filter((w) => /^[A-Za-z]/.test(w)).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
 const gapCounts = Object.entries((gaps ?? []).reduce((m: any, x: any) => { const k = `${x.area} · ${x.grp ?? 'any'}${x.filters ? ` · ${x.filters}` : ''}`; m[k] = (m[k] ?? 0) + 1; return m; }, {}))
@@ -82,7 +86,7 @@ const gapCounts = Object.entries((gaps ?? []).reduce((m: any, x: any) => { const
         <div class="grid cols-2" style="margin:1rem 0;gap:.6rem">
           {[['🙋', 'Requested by', applicant(o) ? `${applicant(o).email}${applicant(o).confirmed ? '' : ' (not confirmed)'}` : null],
             ['🔐', 'Admin sign-in', adminOf(o) ? `${adminOf(o).invite_email}${adminOf(o).user_id ? '' : ' (invited, not signed in yet)'}` : null],
-            ['🌐', 'Website', o.website ? <a href={o.website} rel="noopener" target="_blank">{o.website.replace(/^https?:\/\//, '')} ↗</a> : null],
+            ['🌐', 'Website', o.website ? <a href={webLink(o.website)} rel="noopener" target="_blank">{o.website.replace(/^https?:\/\//, '')} ↗</a> : null],
             ['📞', 'Public phone', o.public_phone], ['✉️', 'Public email', o.public_email],
             ['🏠', 'Headquarters', o.hq_address], ['🗺️', 'Service area', o.service_area],
             ['🧾', 'Tax ID (EIN)', o.tax_id ? <>{o.tax_id} · <a href="https://apps.irs.gov/app/eos/" rel="noopener" target="_blank">IRS search ↗</a></> : null],

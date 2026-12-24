@@ -2,7 +2,7 @@
 
 **A free bed count you can trust tonight, because one person at the door answers for it.**
 
-[![CI](https://github.com/Spark-of-Sun/ShelterSafe/actions/workflows/ci.yml/badge.svg)](https://github.com/Spark-of-Sun/ShelterSafe/actions/workflows/ci.yml)
+[![CI](https://github.com/Spark-of-Sun/ShelterTonight/actions/workflows/ci.yml/badge.svg)](https://github.com/Spark-of-Sun/ShelterTonight/actions/workflows/ci.yml)
 
 A free bed on a screen can be gone by the time you arrive. ShelterTonight puts one person behind every number: each
 shelter has one manager, one screen and three big buttons. Visitors see how old each count is, and a number nobody has
@@ -139,7 +139,7 @@ aws amplifygen3 local run
 
 Full local setup, deployment, environment variables, verification and troubleshooting are in
 **[DEPLOYMENT.md](DEPLOYMENT.md)**.
-To put it online step by step, with a domain on Cloudflare: **[AMPLIFY_DEPLOY.md](AMPLIFY_DEPLOY.md)**.
+To put it online from the browser (AWS website, CloudShell, Cloudflare domain): **[AMPLIFY_DEPLOY.md](AMPLIFY_DEPLOY.md)**.
 
 ## Running costs
 
@@ -154,7 +154,7 @@ $0 on the Amplify Basic plan. No separately billed AWS services are used. See
 - A new location's map pin comes from its ZIP code's center unless coordinates are typed in.
 - Not built yet: email reminders, CSV upload, listings of warming and cooling centers, text and voice access.
 - Very old phones may not support current HTTPS. This still needs testing on a real device.
-- The project was first called ShelterSafe. The planning documents, the repository name and some internal ids still use that name.
+- The project was first called ShelterSafe. The planning documents and some internal ids still use that name.
 
 ## License
 

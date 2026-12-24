@@ -1,4 +1,5 @@
 import { anon } from './backend';
+import { readPlace, zipIn } from './places';
 import { FRESH_FOR, HIDE_AFTER } from './limits';
 
 export const GROUPS = ['men', 'women', 'families'] as const;
@@ -30,26 +31,27 @@ export function clock(time: string | null, lang = 'en'): string {
   return `${h % 12 || 12}${m ? ':' + String(m).padStart(2, '0') : ''} ${h < 12 ? 'AM' : 'PM'}`;
 }
 
-export const tel = (p: string | null) => (p ? `tel:${p.replace(/[^\d+]/g, '')}` : '');
+/** The number to dial, without an extension: "206-555-0142 ext. 3" must not become one long number. */
+export const tel = (p: string | null) => (p ? `tel:${p.replace(/\s*(ext|x|#|,|;|\/|\bor\b).*$/i, '').replace(/[^\d+]/g, '')}` : '');
 export const mapsLink = (lat: number, lng: number) => `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=walking`;
 
 /** Turns typed ZIP or "City, ST" into a point. Returns null when not found; throws when the database cannot answer. */
 export async function geocode(input: string): Promise<{ lat: number; lng: number; label: string; area: string } | null> {
-  const text = input.trim().slice(0, 80);
-  const zip = text.match(/^(\d{5})(-\d{4})?$/);
+  const text = input.trim().slice(0, 80), zip = zipIn(text);
   if (zip) {
-    const { data, error } = await anon().from('zip_codes').select('lat,lng').eq('zip', zip[1]).maybeSingle();
+    const { data, error } = await anon().from('zip_codes').select('lat,lng').eq('zip', zip).maybeSingle();
     if (error) throw new Error('unavailable');   // an outage must not look like a mistyped ZIP code
-    return data ? { lat: data.lat, lng: data.lng, label: zip[1], area: `zip:${zip[1].slice(0, 3)}` } : null;
+    if (data) return { lat: data.lat, lng: data.lng, label: zip, area: `zip:${zip.slice(0, 3)}` };
   }
-  const m = text.match(/^([A-Za-z .'\-]+?)(?:,?\s+([A-Za-z]{2}))?$/);
-  if (!m) return null;
-  let q = anon().from('places').select('name,state,lat,lng').eq('name_key', m[1].trim().toLowerCase());
-  if (m[2]) q = q.eq('state', m[2].toUpperCase());
-  const { data, error } = await q.order('land_area', { ascending: false }).limit(1);
-  if (error) throw new Error('unavailable');
-  const p = data?.[0];
-  return p ? { lat: p.lat, lng: p.lng, label: `${p.name}, ${p.state}`, area: gridArea(p.lat, p.lng) } : null;
+  for (const { key, state } of readPlace(zip ? text.replace(/[\s,]*\d{5}(-\d{4})?$/, '') : text)) {
+    let q = anon().from('places').select('name,state,lat,lng').eq('search_key', key);
+    if (state) q = q.eq('state', state);
+    const { data, error } = await q.order('land_area', { ascending: false }).limit(1);
+    if (error) throw new Error('unavailable');
+    const p = data?.[0];
+    if (p) return { lat: p.lat, lng: p.lng, label: `${p.name}, ${p.state}`, area: gridArea(p.lat, p.lng) };
+  }
+  return null;
 }
 
 /** About 10 km grid cell: broad enough that it never points at a person. */
@@ -60,4 +62,4 @@ export function isGroup(g: unknown): g is Group {
 }
 
 /** Only allow relative paths, so links like ?back=//evil.com cannot redirect elsewhere. */
-export const safeBack = (b: string | null) => (b && b.startsWith('/') && !b.startsWith('//') ? b : '/');
+export const safeBack = (b: string | null) => (b && /^\/(?!\/)[^\\\s\x00-\x1f]*$/.test(b) ? b : '/');

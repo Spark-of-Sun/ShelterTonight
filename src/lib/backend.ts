@@ -42,7 +42,8 @@ function saveSession(cookies: AstroCookies, setCookie: string[]) {
 export async function signIn(cookies: AstroCookies, email: string, password: string, callbackURL: string) {
   const res = await fetch(`${url()}/auth/sign-in/email`, {
     method: 'POST', headers: authHeaders(), body: JSON.stringify({ email, password, callbackURL }),
-  });
+  }).catch(() => null);
+  if (!res) return { error: 'UNREACHABLE' };
   if (!res.ok) return { error: String((await res.json().catch(() => ({}))).code ?? res.status) };
   return saveSession(cookies, res.headers.getSetCookie()) ? {} : { error: 'NO_SESSION' };
 }
@@ -50,7 +51,8 @@ export async function signIn(cookies: AstroCookies, email: string, password: str
 export async function signUp(email: string, password: string, name: string, callbackURL: string) {
   const res = await fetch(`${url()}/auth/sign-up/email`, {
     method: 'POST', headers: authHeaders(), body: JSON.stringify({ email, password, name, callbackURL }),
-  });
+  }).catch(() => null);
+  if (!res) return { error: 'UNREACHABLE' };
   if (!res.ok) return { error: String((await res.json().catch(() => ({}))).code ?? res.status) };
   return {};
 }

@@ -6,7 +6,7 @@ Nothing here uses a separately billed AWS service: no SES, SMS, S3 or paid maps.
 
 All commands run from the project folder.
 
-Just want it online, with your own domain on Cloudflare? Follow [AMPLIFY_DEPLOY.md](AMPLIFY_DEPLOY.md).
+Just want it online from the browser, with CloudShell and a domain on Cloudflare? Follow [AMPLIFY_DEPLOY.md](AMPLIFY_DEPLOY.md).
 
 ## Contents
 
@@ -179,7 +179,7 @@ The folder is already a git repository with a first commit on `main`. Create an 
 (no README or license), then:
 
 ```bash
-git remote add origin https://github.com/<you>/sheltersafe.git
+git remote add origin https://github.com/<you>/sheltertonight.git
 git push -u origin main
 ```
 

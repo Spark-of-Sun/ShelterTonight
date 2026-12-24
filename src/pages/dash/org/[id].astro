@@ -13,7 +13,8 @@ const t = dict('en');
 const { db, user } = Astro.locals as any;
 const { id } = Astro.params;
 const rawTab = Astro.url.searchParams.get('tab') ?? 'overview';
-const tab = rawTab === 'inbox' ? 'reports' : rawTab;
+const wanted = rawTab === 'inbox' ? 'reports' : rawTab;
+const tab = ['overview', 'locations', 'team', 'reports', 'activity', 'profile'].includes(wanted) ? wanted : 'overview';
 const { data: me } = await db.from('memberships').select('id').eq('org_id', id).eq('user_id', user.id).eq('role', 'admin').eq('active', true).maybeSingle();
 if (!me) return Astro.redirect('/dash');
 
@@ -41,6 +42,7 @@ if (Astro.request.method === 'POST') {
       const mail = await sendInviteEmail(Astro.url.origin, who, name);
       good = mail.status === 'sent' ? `${who} is the manager. We emailed a link, titled "Reset your password", to choose a password.`
         : mail.status === 'existing' ? `${who} is the manager. They already have an account and will see the shelter at their next sign-in. No password yet? "Forgot your password?" on the sign-in page sends a link.`
+        : mail.status === 'unsent' ? `${who} is the manager, but the email could not be sent. Ask them to open /forgot and enter this address.`
         : `${who} is the manager, but the email could not be sent. Ask them to sign up at /signup with this address.`;
     }
   }
@@ -105,7 +107,7 @@ const titles: Record<string, [string, string, string]> = {
   activity: ['Activity', 'What you and your managers have done, newest first.', '🧾 Activity'],
   profile: ['Organization profile', 'What visitors and the ShelterTonight team see about you.', '⚙️ Organization'],
 };
-const [title, subtitle, eyebrow] = titles[tab] ?? titles.overview;
+const [title, subtitle, eyebrow] = titles[tab];
 const helps: Record<string, string> = {
   overview: 'This page is view only. If a count is overdue, message the shelter\u2019s manager or choose another one in Team.',
   locations: 'Approve makes a location public. Remove hides it. Set capacity in Edit; managers then update free beds.',
@@ -121,19 +123,19 @@ const steps = [
   { done: approved.length > 0, text: 'Approve a location so visitors can see it', href: `?tab=locations` },
   { done: (members ?? []).some((m: any) => m.role === 'manager' && m.active), text: 'Invite a shelter manager', href: `?tab=team` },
   { done: approved.length > 0 && approved.every((s: any) => managerCount(s.id) > 0), text: 'Give every public shelter a manager', href: `?tab=team` },
-  { done: false, text: 'Print the door poster for each shelter', href: approved[0] ? `/poster/${approved[0].id}` : '?tab=locations', optional: true },
+  { done: false, text: 'Print the door poster for each shelter (optional)', href: approved[0] ? `/poster/${approved[0].id}` : '?tab=locations', optional: true },
 ];
-const doneCount = steps.filter((s) => s.done).length;
+const needed = steps.filter((s) => !s.optional), doneCount = needed.filter((s) => s.done).length;
 ---
 <Staff title={title} subtitle={subtitle} eyebrow={`${eyebrow} · ${org?.legal_name ?? ''}`} flash={flash} help={helps[tab]}>
   {org?.status !== 'approved' && <div class="notice warn rise">⚠️ Organization status: <strong>{org?.status}</strong>. Listings are public only while approved.</div>}
 
   {tab === 'overview' && (
     <>
-      {doneCount < 5 && (
+      {doneCount < needed.length && (
         <div class="card rise" style="margin-bottom:1.25rem">
-          <div class="row"><h2 class="grow" style="margin:0">🚀 Set up your organization</h2><span class="pill pri">{doneCount} of {steps.length} done</span></div>
-          <div class="bar" style="margin:.75rem 0"><i style={`width:${(doneCount / steps.length) * 100}%`}></i></div>
+          <div class="row"><h2 class="grow" style="margin:0">🚀 Set up your organization</h2><span class="pill pri">{doneCount} of {needed.length} done</span></div>
+          <div class="bar" style="margin:.75rem 0"><i style={`width:${(doneCount / needed.length) * 100}%`}></i></div>
           {steps.map((s) => <div class="row" style="padding:.35rem 0"><span>{s.done ? '✅' : '⬜'}</span><a class="grow" href={s.href} style={s.done ? 'color:var(--muted);text-decoration:line-through' : ''}>{s.text}</a></div>)}
         </div>
       )}
@@ -305,7 +307,7 @@ const doneCount = steps.filter((s) => s.done).length;
       <p><strong>{org.legal_name}</strong> <span class="pill">{org.org_type}</span> <span class="pill ok">{org.status}</span></p>
       <div class="grid cols-2" style="gap:0 1rem">
         {[['website', 'Website'], ['hq_address', 'Headquarters address'], ['service_area', 'Service area'], ['public_phone', 'Public phone'], ['public_email', 'Public email'], ['main_contact', 'Main contact'], ['backup_contact', 'Backup contact']].map(([k, l]) => (
-          <label class="f">{l}<input type="text" name={k} value={org[k] ?? ''} maxlength="300" /></label>
+          <label class="f">{l}<input type="text" name={k} value={org[k] ?? ''} maxlength={k === 'public_phone' ? 40 : k === 'public_email' ? 200 : 300} /></label>
         ))}
       </div>
       <button class="btn" type="submit" style="margin-top:1rem">💾 Save profile</button>

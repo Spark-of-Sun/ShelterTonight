@@ -4,7 +4,7 @@ import { dict } from '../lib/i18n';
 const t = dict(Astro.locals.lang);
 const lines = [
   ['911', '911', t.danger], ['988', '988', t.crisis], ['211', '211', t.services],
-  ['18007997233', '1-800-799-7233', `${t.dv} (text START to 88788)`],
+  ['18007997233', '1-800-799-7233', `${t.dv} (${Astro.locals.lang === 'es' ? 'o envíe START al 88788' : 'or text START to 88788'})`],
   ['18007862929', '1-800-786-2929', t.youthLine], ['18774243838', '1-877-424-3838', t.vetLine],
 ];
 ---

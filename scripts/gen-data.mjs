@@ -81,7 +81,7 @@ writeFileSync('migrations/20261222130000_seattle_demo_data.sql', demo);
 // ---------- static fallback page (works when the backend is down)
 mkdirSync('public', { recursive: true });
 writeFileSync('public/offline.html', `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ShelterTonight: emergency numbers</title><style>body{font:18px/1.5 system-ui,sans-serif;max-width:40rem;margin:0 auto;padding:1rem;color:#111}a{color:#0b5394}li{margin:.4rem 0}.b{background:#fff3cd;padding:.6rem;border:2px solid #8a6d00}</style></head><body>
+<title>ShelterTonight: emergency numbers</title><style>body{font:18px/1.5 system-ui,sans-serif;max-width:40rem;margin:0 auto;padding:1rem;color:#111}a{color:#a84300}li{margin:.4rem 0}.b{background:#fff3cd;padding:.6rem;border:2px solid #8a6d00}</style></head><body>
 <h1>ShelterTonight</h1><p class="b">Bed counts are not available right now. Please call before you travel.</p>
 <h2>Emergency numbers</h2><ul>
 <li><a href="tel:911">911</a>: immediate danger</li><li><a href="tel:988">988</a>: mental health crisis</li>

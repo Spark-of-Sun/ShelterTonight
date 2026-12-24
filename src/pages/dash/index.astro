@@ -84,7 +84,7 @@ const first = (user.name || user.email).split(/[\s@(]/)[0];
       <p class="muted">If your organization invited you, ask its admin to check they used <strong>{user.email}</strong>, then reload.</p>
       <p class="muted">Represent an NGO, government agency, faith group or community organization?</p>
       <a class="btn" href="/dash/apply">📝 Request access</a>
-      {!isApi && <p class="muted" style="margin-bottom:0">Building an app with shelter data? <a href="/dash/api-keys">Create an API key</a></p>}
+      {canApi && !isApi && <p class="muted" style="margin-bottom:0">Building an app with shelter data? <a href="/dash/api-keys">Create an API key</a></p>}
     </div>
   )}
 </Staff>

@@ -1,7 +1,7 @@
 ---
 // One wrong-information report on the admin's Reports page: what visitors said, what the listing says, what to do.
 import { SAYS, says, step, noAnswer, OUTCOME, ANSWER } from '../lib/reports';
-import { ageText } from '../lib/util';
+import { ageText, tel } from '../lib/util';
 import { dict } from '../lib/i18n';
 const { r, shelter, status, beds, manager, orgId, i = 0 } = Astro.props as any;
 const t = dict('en');
@@ -43,7 +43,7 @@ const updated = (r.reason === 'full' ? beds.map((b: any) => b.updated_at) : r.re
   {r.answered_at && <p class="report-say ok"><strong>{r.answered_by}:</strong> {ANSWER[r.answer]}{r.answer_note && ` “${r.answer_note}”`} <span class="small">· {ago(r.answered_at)}</span></p>}
   {r.answered_at && at !== 'done' && r.last_at > r.answered_at && <p class="report-say warn">Another visitor reported this after {r.answered_by} answered.</p>}
   {at === 'waiting' && <p class="report-say">⏳ You asked {mgr ?? 'the manager'} {ago(r.asked_at)}. If there is no answer in 2 hours, this goes back to To do.</p>}
-  {noAnswer(r) && <p class="report-say warn">No answer from {mgr ?? 'the manager'} yet. Asked {ago(r.asked_at)}.{shelter.phone && <> Call the front desk: <a href={`tel:${shelter.phone.replace(/[^\d+]/g, '')}`}>{shelter.phone}</a></>}</p>}
+  {noAnswer(r) && <p class="report-say warn">No answer from {mgr ?? 'the manager'} yet. Asked {ago(r.asked_at)}.{shelter.phone && <> Call the front desk: <a href={tel(shelter.phone)}>{shelter.phone}</a></>}</p>}
 
   {at === 'done' ? (
     <div class="row">

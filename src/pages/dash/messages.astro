@@ -8,12 +8,14 @@ const compose = Astro.url.searchParams.has('new');
 const TZ = 'America/Los_Angeles';
 const roleLabel: Record<string, string> = { admin: 'Org admin', manager: 'Shelter manager', developer: 'ShelterTonight developer' };
 
+let draft = '', chosen = '';   // kept when sending fails
 let flash: { kind: 'ok' | 'warn' | 'bad'; text: string } | null = null;
 if (Astro.request.method === 'POST') {
   const fd = await Astro.request.formData();
   const dest = String(fd.get('to') ?? '');
   const r = await db.rpc('send_message', { p_to: dest, p_body: String(fd.get('body') ?? '') });
   if (!r.error && r.data?.result === 'ok') return Astro.redirect(`/dash/messages?to=${encodeURIComponent(dest)}&sent=1`, 303);
+  chosen = dest; draft = String(fd.get('body') ?? '');
   flash = { kind: 'bad', text: r.data?.result === 'empty' ? 'Write a message first.' : r.data?.result === 'limited' ? 'Too many messages this hour. Try again later.' : 'You cannot message this person.' };
 }
 if (to) await db.rpc('mark_messages_read', { p_from: to });
@@ -67,7 +69,7 @@ if (!flash && Astro.url.searchParams.has('sent')) flash = { kind: 'ok', text: 'M
         </div>
         {other.canWrite ? (
           <form method="post" style="margin-top:.8rem"><input type="hidden" name="to" value={other.id} />
-            <label class="f">Message<textarea name="body" rows="3" maxlength="2000" required></textarea></label>
+            <label class="f">Message<textarea name="body" rows="3" maxlength="2000" required>{draft}</textarea></label>
             <button class="btn" type="submit">Send ✉️</button>
           </form>
         ) : <p class="muted small">You can no longer message this person.</p>}
@@ -78,9 +80,9 @@ if (!flash && Astro.url.searchParams.has('sent')) flash = { kind: 'ok', text: 'M
           <form method="post">
             <label class="f">To<select name="to" required>
               <option value="">Choose a person</option>
-              {sorted.map((p) => <option value={p.id} selected={p.id === to}>{p.name} ({p.tags.join(', ')})</option>)}
+              {sorted.map((p) => <option value={p.id} selected={p.id === (chosen || to)}>{p.name} ({p.tags.join(', ')})</option>)}
             </select></label>
-            <label class="f">Message<textarea name="body" rows="5" maxlength="2000" required></textarea></label>
+            <label class="f">Message<textarea name="body" rows="5" maxlength="2000" required>{draft}</textarea></label>
             <button class="btn" type="submit">Send ✉️</button>
           </form>
         )}

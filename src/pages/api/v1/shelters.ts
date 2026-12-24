@@ -19,16 +19,16 @@ export const GET: APIRoute = async ({ url }) => {
       if (!point) return json({ error: 'Unknown ZIP code' }, 404);
     } else if (q.has('lat') || q.has('lng')) {
       const lat = Number(q.get('lat')), lng = Number(q.get('lng'));
-      if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return json({ error: 'lat and lng must be valid numbers' }, 400);
+      if (!q.get('lat') || !q.get('lng') || !Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return json({ error: 'lat and lng must both be given as valid numbers' }, 400);
       point = { lat, lng };
     }
-    if (point) list = near(list, point.lat, point.lng, radius);
     const group = q.get('group');
     if (group) {
       if (!['men', 'women', 'families'].includes(group)) return json({ error: 'group must be men, women or families' }, 400);
       list = list.filter((s) => s.serves[group]);
     }
     if (q.get('open_now') === '1') list = list.filter((s) => s.status.open && s.intake.open_now);
+    if (point) list = near(list, point.lat, point.lng, radius);   // last, because it keeps only the nearest 50
     return json({ ...ATTRIBUTION, mode: modeOf(url), updated_at: new Date().toISOString(), count: list.length, shelters: list });
   } catch { return json({ error: 'Temporarily unavailable' }, 503); }
 };

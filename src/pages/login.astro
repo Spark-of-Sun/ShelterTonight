@@ -9,12 +9,13 @@ const msg: Record<string, string> = {
   EMAIL_NOT_VERIFIED: 'Please confirm your email first. We just sent the link again.',
   over_request_rate_limit: 'Too many attempts. Wait a minute and try again.',
 };
-let error = '';
+let error = '', email = '';
 if (Astro.request.method === 'POST') {
   const fd = await Astro.request.formData();
-  const r = await signIn(Astro.cookies, String(fd.get('email') ?? '').trim(), String(fd.get('password') ?? ''),
+  email = String(fd.get('email') ?? '').trim();
+  const r = await signIn(Astro.cookies, email, String(fd.get('password') ?? ''),
     `${Astro.url.origin}/login?verified=1${next === '/dash' ? '' : `&next=${encodeURIComponent(next)}`}`);
-  if (!r.error) return Astro.redirect(next.startsWith('/dash') || next.startsWith('/dev') ? next : '/dash');
+  if (!r.error) return Astro.redirect(/^\/(dash|dev)([/?]|$)/.test(next) ? next : '/dash');
   error = msg[r.error] ?? 'Sign-in failed. Check your connection and try again.';
 }
 const verified = Astro.url.searchParams.has('verified') || Astro.url.searchParams.has('set');
@@ -29,7 +30,7 @@ const verified = Astro.url.searchParams.has('verified') || Astro.url.searchParam
         {error && <div class="notice bad" role="alert">⚠️ {error}</div>}
         <form method="post">
           <label class="f" for="email">Email</label>
-          <input id="email" name="email" type="email" autocomplete="username" required />
+          <input id="email" name="email" type="email" autocomplete="username" value={email} required />
           <label class="f" for="password">Password</label>
           <input id="password" name="password" type="password" autocomplete="current-password" required />
           <button class="btn" type="submit" style="width:100%;margin-top:1.25rem">Sign in →</button>

@@ -2,9 +2,11 @@
 import Staff from '../../layouts/Staff.astro';
 const { db, user } = Astro.locals as any;
 let error = '';
+let typed: FormData | null = null;   // after an error, show what was typed
+const val = (k: string) => String(typed?.get(k) ?? '');
 let done = false;
 if (Astro.request.method === 'POST') {
-  const fd = await Astro.request.formData();
+  const fd = typed = await Astro.request.formData();
   const f = (k: string, n = 300) => String(fd.get(k) ?? '').trim().slice(0, n) || null;
   if (!fd.get('agree')) error = 'Please accept the agreement.';
   else {
@@ -29,12 +31,12 @@ const fields: [string, string, string?][] = [['website', 'Official website', 'ht
     <form method="post" class="card rise" style="max-width:48rem">
       <p class="notice"><span>👤</span><span>You are signed in as <strong>{user.email}</strong>. If we approve the request, this email is the admin sign-in. Should it be someone else? Ask them to send the request.</span></p>
       <div class="grid cols-2" style="gap:0 1rem">
-        <label class="f">Legal name *<input name="legal_name" type="text" required minlength="2" maxlength="200" /></label>
-        <label class="f">Type *<select name="org_type" required><option value="nonprofit">Nonprofit (NGO)</option><option value="government">Government agency</option><option value="faith">Faith group</option><option value="community">Community organization</option></select></label>
-        <label class="f">Public phone *<input name="public_phone" type="text" required /></label>
-        {fields.map(([k, l, ph]) => <label class="f">{l}<input name={k} type="text" placeholder={ph} /></label>)}
+        <label class="f">Legal name *<input name="legal_name" type="text" required minlength="2" maxlength="200" value={val('legal_name')} /></label>
+        <label class="f">Type *<select name="org_type" required>{[['nonprofit', 'Nonprofit (NGO)'], ['government', 'Government agency'], ['faith', 'Faith group'], ['community', 'Community organization']].map(([v, l]) => <option value={v} selected={val('org_type') === v}>{l}</option>)}</select></label>
+        <label class="f">Public phone *<input name="public_phone" type="text" required maxlength="40" value={val('public_phone')} /></label>
+        {fields.map(([k, l, ph]) => <label class="f">{l}<input name={k} type="text" placeholder={ph} maxlength={k === 'tax_id' ? 20 : k === 'public_email' ? 200 : 300} value={val(k)} /></label>)}
       </div>
-      <label class="f">Proof of legitimacy <span class="muted">(links to registration, IRS listing, government page)</span><textarea name="proof" maxlength="2000"></textarea></label>
+      <label class="f">Proof of legitimacy <span class="muted">(links to registration, IRS listing, government page)</span><textarea name="proof" maxlength="2000">{val('proof')}</textarea></label>
       <p class="muted small">Government agencies: please send this from your official email address.</p>
       <label class="check" style="border-radius:16px;margin:.5rem 0 1rem"><input type="checkbox" name="agree" value="1" required />
         We agree to keep listings current, never list confidential or domestic violence locations, and display the door poster.</label>

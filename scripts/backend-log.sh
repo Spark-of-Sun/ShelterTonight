@@ -2,7 +2,7 @@
 # Live, readable request log of the LOCAL Amplify backend (Data API /rest and sign-in /auth).
 #   ./scripts/backend-log.sh            follow new requests
 #   ./scripts/backend-log.sh db         follow the Postgres log instead
-C=$(docker ps --format '{{.Names}}' | grep -E '^amplify_sheltersafe-[0-9a-f]+$' | head -1)
+C=$(docker ps --format '{{.Names}}' | grep -E '^amplify_shelter(safe|tonight)-[0-9a-f]+$' | head -1)
 [ -z "$C" ] && { echo "Local backend is not running. Start it first (see README)."; exit 1; }
 F=/var/log/amplify/telemetry/backend-access-log.ndjson
 [ "$1" = db ] && F=/var/log/amplify/telemetry/database-log.ndjson

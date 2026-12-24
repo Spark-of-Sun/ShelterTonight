@@ -4,7 +4,7 @@ import ShelterCard from '../components/ShelterCard.astro';
 import { dict } from '../lib/i18n';
 import { anon } from '../lib/backend';
 import Weather from '../components/Weather.astro';
-import { geocode, gridArea, isGroup, isShelterRef, shelterPath, freshness } from '../lib/util';
+import { geocode, gridArea, isGroup, isShelterRef, shelterPath, freshness, tel } from '../lib/util';
 import { searchTonight, clockAt, knownFull, needsGroup, possible, tryInstead } from '../lib/tonight';
 import { hazardNear } from '../lib/weather';
 
@@ -28,7 +28,7 @@ let backendDown = false;
 try {
   const lat = Number(p.get('lat')), lng = Number(p.get('lng'));
   const from = p.get('from');
-  if (p.get('lat') && Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
+  if (p.get('lat') && p.get('lng') && Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
     point = { lat: Math.round(lat * 100) / 100, lng: Math.round(lng * 100) / 100, label: '📍', area: gridArea(lat, lng) };
   } else if (isShelterRef(from)) {
     const { data, error } = await anon().rpc('shelter_point', { p_id: from });
@@ -48,7 +48,7 @@ if (point && !backendDown) {
   if (found) rows = found; else backendDown = true;
 }
 // Someone who scanned a shelter's door poster is standing at that door, so that one does not count as a place to go.
-const nonePossible = rows.length > 0 && !rows.some((s) => s.id !== p.get('from') && possible(s, filters));
+const nonePossible = rows.length > 0 && !rows.some((s) => s.id !== p.get('from') && s.slug !== p.get('from') && possible(s, filters));
 const nextOpen = nonePossible ? rows.filter((s) => s.status === 'open' && !knownFull(s) && !needsGroup(s, filters) && s.opens_in > 0).sort((a, b) => a.opens_in - b.opens_in)[0] : null;
 const moreYouth = rows.some((s) => s.for_youth && needsGroup(s, filters) && possible(s, { youth: true, vet: true }));
 const moreVets = rows.some((s) => s.for_veterans && needsGroup(s, filters) && possible(s, { youth: true, vet: true }));
@@ -58,9 +58,10 @@ if (!demo && point && !backendDown && (rows.length === 0 || nonePossible)) {
   try { await anon().rpc('log_search_gap', { p_area: point.area, p_grp: g, p_filters: filterText || null }); } catch { /* gap logging is best effort */ }
 }
 const method = p.get('lat') ? 'post' : 'get';
+const action = `/results?mode=${demo ? 'demo' : 'live'}`;   // the mode is read from the address, also when the form is posted
 const groupName = t[g];
 const place = point?.label && point.label !== '📍' ? point.label : '';
-const pins = rows.map((s) => ({ u: shelterPath(s), n: s.name, la: s.lat, lo: s.lng, f: freshness(s.updated_at) === 'hidden' ? null : s.free_count, ph: s.phone }));
+const pins = rows.map((s) => ({ u: shelterPath(s), n: s.name, la: s.lat, lo: s.lng, f: freshness(s.updated_at) === 'hidden' ? null : s.free_count, ph: tel(s.phone) }));
 ---
 <Base title={`${groupName} · ${t.results}`}>
   {view === 'map' && <Fragment slot="head"><meta name="robots" content="noindex" /></Fragment>}
@@ -73,7 +74,7 @@ const pins = rows.map((s) => ({ u: shelterPath(s), n: s.name, la: s.lat, lo: s.l
 
   <Weather alert={alert} />
 
-  <form method={method} action="/results">
+  <form method={method} action={action}>
     <input type="hidden" name="g" value={g} />
     {['q', 'lat', 'lng', 'from', 'mode'].map((k) => p.get(k) && <input type="hidden" name={k} value={p.get(k)!} />)}
     <details open={!!filterText}>
@@ -108,7 +109,7 @@ const pins = rows.map((s) => ({ u: shelterPath(s), n: s.name, la: s.lat, lo: s.l
   {far && <p class="notice warn">📏 {t.far} <a href="tel:211">📞 211</a></p>}
 
   {(moreYouth || moreVets) && (
-    <form method={method} action="/results" class="notice">
+    <form method={method} action={action} class="notice">
       <input type="hidden" name="g" value={g} />
       {['q', 'lat', 'lng', 'from', 'mode'].map((k) => p.get(k) && <input type="hidden" name={k} value={p.get(k)!} />)}
       {filterText && filterText.split(',').map((k) => <input type="hidden" name={k} value="1" />)}
@@ -118,7 +119,7 @@ const pins = rows.map((s) => ({ u: shelterPath(s), n: s.name, la: s.lat, lo: s.l
     </form>
   )}
 
-  {rows.length > 0 && <form method={method} action="/results">
+  {rows.length > 0 && <form method={method} action={action}>
     <input type="hidden" name="g" value={g} />
     {['q', 'lat', 'lng', 'from', 'mode'].map((k) => p.get(k) && <input type="hidden" name={k} value={p.get(k)!} />)}
     {filterText && filterText.split(',').map((k) => <input type="hidden" name={k} value="1" />)}
@@ -151,7 +152,7 @@ const pins = rows.map((s) => ({ u: shelterPath(s), n: s.name, la: s.lat, lo: s.l
               pins.forEach(function (p) {
                 var e = function (x) { return String(x).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
                 var html = '<strong>' + e(p.n) + '</strong><br>' + (p.f == null ? '' : p.f + ' ' + freeW + '<br>') +
-                  (p.ph ? '<a href="tel:' + e(p.ph.replace(/[^\d+]/g, '')) + '">📞 ' + callW + '</a> · ' : '') +
+                  (p.ph ? '<a href="' + e(p.ph) + '">📞 ' + callW + '</a> · ' : '') +
                   '<a href="' + e(p.u) + '?g=' + g + '">' + detailsW + '</a>';
                 L.marker([p.la, p.lo]).addTo(m).bindPopup(html); b.push([p.la, p.lo]);
               });

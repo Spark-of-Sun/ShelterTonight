@@ -3,7 +3,7 @@
 
 **Category:** Social good, #social-good
 **Live app:** [LIVE URL] · **Try both sides, no account:** [LIVE URL]/demo
-**Code:** https://github.com/Spark-of-Sun/ShelterSafe · **Video:** [VIDEO URL]
+**Code:** https://github.com/Spark-of-Sun/ShelterTonight · **Video:** [VIDEO URL]
 
 Picture a woman at 9 PM with a borrowed phone. A website says a shelter has two free beds, so she walks 25 minutes. The beds are gone. The number was from this morning, and nobody had changed it.
 

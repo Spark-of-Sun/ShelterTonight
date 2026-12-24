@@ -28,8 +28,8 @@ export function checkHuman(request: Request, fd: FormData, id: string, ip: strin
   const site = request.headers.get('sec-fetch-site');
   if (site && site !== 'same-origin') return 'drop';
   const [ts, sig] = String(fd.get('t') ?? '').split('.');
-  const want = ts ? sign(id, ts) : '';
-  if (!sig || sig.length !== want.length || !timingSafeEqual(Buffer.from(sig), Buffer.from(want))) return 'retry';
+  const got = Buffer.from(sig ?? ''), want = Buffer.from(ts ? sign(id, ts) : '');
+  if (!got.length || got.length !== want.length || !timingSafeEqual(got, want)) return 'retry';
   const age = Date.now() - Number(ts);
   if (!(age >= 2000 && age <= 3 * 3600_000)) return 'retry';
   return ipAllowed(ip) ? 'ok' : 'limited';

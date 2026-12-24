@@ -5,7 +5,12 @@ import { createServerAdmin } from '@aws-amplifygen3/auth-js/server';
 import { randomBytes } from 'node:crypto';
 import { anon } from './backend';
 
+/** Never throws: the invitation itself is already saved, so a mail problem is reported, not a crash. */
 export async function sendInviteEmail(origin: string, email: string, name: string) {
+  try { return await send(origin, email, name); } catch (e) { return { status: 'error' as const, detail: String(e) }; }
+}
+
+async function send(origin: string, email: string, name: string) {
   const url = process.env.AMPLIFY_BACKEND_URL ?? '';
   const admin = createServerAdmin({ baseUrl: `${url}/auth` });   // signed as the app (service role); never in the browser
   const addr = email.trim().toLowerCase();
@@ -19,6 +24,7 @@ export async function sendInviteEmail(origin: string, email: string, name: strin
   // We created the account for this address ourselves; only its owner can open the emailed link.
   await admin.updateUser({ userId: made.data.user.id, data: { emailVerified: true } });
   const sent = await anon().auth.requestPasswordReset({ email: addr, redirectTo: `${origin}/set-password` });
-  if (sent.error) return { status: 'error' as const, detail: sent.error.message };
+  // The account exists now, so signing up would be refused: they ask for the link again on /forgot.
+  if (sent.error) return { status: 'unsent' as const, detail: sent.error.message };
   return { status: 'sent' as const };
 }
