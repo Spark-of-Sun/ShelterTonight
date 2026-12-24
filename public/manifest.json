@@ -1,0 +1,16 @@
+{
+  "id": "/dash",
+  "name": "ShelterTonight staff",
+  "short_name": "ShelterTonight",
+  "description": "Update free beds, answer reports and manage your shelters.",
+  "start_url": "/dash",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#fffaf2",
+  "theme_color": "#ee7800",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

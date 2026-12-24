@@ -282,6 +282,9 @@ form:has(input[name=role][value=admin]:checked) .mgr-only { display: none; }
 .bubble small { display: block; color: var(--muted); font-size: .72rem; margin-top: .2rem; }
 @media (max-width: 760px) { .msg-shell { grid-template-columns: 1fr; } }
 
+.install [hidden] { display: none; }
+.install { margin-bottom: 1.25rem; } .install ol { margin: .75rem 0 0; padding-left: 1.3rem; }
+
 /* Three layouts, picked by screen width: PC (the rules above), phone (up to 600px), small phone (under 360px).
    Phone: same design, less scrolling. Last in the file so it wins over the rules above. */
 @media (max-width: 600px) {

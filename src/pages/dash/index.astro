@@ -1,6 +1,7 @@
 ---
 import Staff from '../../layouts/Staff.astro';
 import RoleCard from '../../components/RoleCard.astro';
+import InstallCard from '../../components/InstallCard.astro';
 const { db, user } = Astro.locals as any;
 await db.rpc('claim_invites');   // pick up invitations sent to this verified email
 const [{ data: mems }, { data: dev }, { data: apps }] = await Promise.all([
@@ -21,6 +22,7 @@ const first = (user.name || user.email).split(/[\s@(]/)[0];
 ---
 <Staff title={`${hello}, ${first} ✨`} subtitle="Here is everything you can do today." eyebrow="🏠 Home">
   {!user.emailVerified && <div class="notice warn rise">📧 Please confirm your email address. Invitations appear only after it is confirmed.</div>}
+  <InstallCard />
   {(manager.length > 0 || admin.length > 0 || dev || isApi) && <h2 class="rise">{isApi ? 'Your account' : 'Your roles'}</h2>}
   <div class="grid cols-2" style="margin-bottom:1.5rem">
     {admin.map((m: any, i: number) => <RoleCard role="admin" org={m.organizations?.legal_name} i={i} />)}

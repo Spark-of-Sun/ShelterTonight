@@ -1,0 +1,32 @@
+---
+// Staff home page: how to put ShelterTonight on a phone's home screen. Shown only on phones, and not inside the installed app.
+---
+<section class="card install" id="install" aria-labelledby="install-h" hidden>
+  <div class="row" style="flex-wrap:nowrap;align-items:flex-start">
+    <img src="/icon-192.png" alt="" width="44" height="44" style="border-radius:11px;flex:none" />
+    <div class="grow" style="flex-basis:0"><h2 id="install-h" style="margin:0">Put ShelterTonight on this phone</h2>
+      <div class="muted small">Open it from its own icon, like an app.</div></div>
+  </div>
+  <ol data-steps="ios" hidden><li>Tap <strong>Share</strong> in your browser. It may be under <strong>⋯</strong>.</li><li>Choose <strong>Add to Home Screen</strong>.</li><li>Tap <strong>Add</strong>.</li></ol>
+  <ol data-steps="android" hidden><li>Tap the browser menu, <strong>⋮</strong> or <strong>☰</strong>.</li><li>Choose <strong>Add to Home screen</strong> or <strong>Install app</strong>.</li><li>Tap <strong>Install</strong> or <strong>Add</strong>.</li></ol>
+  <div class="row" style="margin-top:.75rem">
+    <button class="btn" type="button" data-install hidden>📲 Install</button>
+    <button class="btn ghost" type="button" data-later>Not now</button>
+  </div>
+</section>
+<script is:inline>
+  (function () {
+    var box = document.getElementById('install'), go = box.querySelector('[data-install]'), ua = navigator.userAgent, ask = null, seen = false;
+    var ios = /iPhone|iPad|iPod/.test(ua), android = /Android/.test(ua);
+    var app = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+    try { seen = localStorage.getItem('install') === 'later'; } catch (e) {}
+    if (app || seen || !(ios || android)) return;
+    var steps = box.querySelector('[data-steps=' + (ios ? 'ios' : 'android') + ']');
+    steps.hidden = false; box.hidden = false;
+    // Android browsers that can install with one tap say so here; the written steps are for the others.
+    addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); ask = e; steps.hidden = true; go.hidden = false; });
+    go.addEventListener('click', function () { if (!ask) return; ask.prompt(); ask = null; go.hidden = true; steps.hidden = false; });
+    addEventListener('appinstalled', function () { box.hidden = true; });
+    box.querySelector('[data-later]').addEventListener('click', function () { box.hidden = true; try { localStorage.setItem('install', 'later'); } catch (e) {} });
+  })();
+</script>
