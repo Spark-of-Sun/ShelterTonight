@@ -1,0 +1,23 @@
+{
+  "name": "sheltersafe",
+  "env": {
+    "production": {},
+    "preview": {}
+  },
+  "deploy": {
+    "install": "npm ci",
+    "build": "npm run build",
+    "output_directory": ".amplify"
+  },
+  "backend": {
+    "auth": {
+      "appName": "ShelterTonight",
+      "emailAndPassword": {
+        "enabled": true,
+        // Invitations are matched by verified email, so verification must be on.
+        "requireEmailVerification": true,
+        "minPasswordLength": 12
+      }
+    }
+  }
+}

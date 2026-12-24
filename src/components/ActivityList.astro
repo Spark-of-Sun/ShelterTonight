@@ -1,0 +1,42 @@
+---
+// The activity log: newest first, by day. Used on /dash/activity (your own) and the admin's Activity tab (everyone).
+import { sentence } from '../lib/activity';
+const { rows = [], skip = 0, size = 50, who = false, empty = 'Nothing yet.' } = Astro.props as any;
+const TZ = 'America/Los_Angeles';
+const day = (d: string | Date) => new Date(d).toLocaleDateString('en-US', { timeZone: TZ, weekday: 'long', month: 'short', day: 'numeric' });
+const today = day(new Date()), yesterday = day(new Date(Date.now() - 864e5));
+const time = (d: string) => new Date(d).toLocaleTimeString('en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit' });
+const days: { name: string; list: any[] }[] = [];
+for (const r of rows.slice(0, size)) {
+  const n = day(r.at), name = n === today ? 'Today' : n === yesterday ? 'Yesterday' : n;
+  if (days.at(-1)?.name !== name) days.push({ name, list: [] });
+  days.at(-1)!.list.push(r);
+}
+const page = (n: number) => { const u = new URL(Astro.url); n > 0 ? u.searchParams.set('skip', String(n)) : u.searchParams.delete('skip'); return u.pathname + u.search; };
+---
+<div class="card rise" style="max-width:52rem">
+  {rows.length === 0 && <p class="muted" style="margin:0">{skip > 0 ? 'Nothing older.' : empty}</p>}
+  {days.map((d) => (
+    <section>
+      <h2 class="day">{d.name}</h2>
+      <ul class="log">
+        {d.list.map((r: any) => {
+          const [icon, text] = sentence(r.action, r.details);
+          const where = r.shelter ?? (r.action.startsWith('org.') ? r.org : null);
+          return (
+            <li><span class="log-ico" aria-hidden="true">{icon}</span>
+              <div class="grow"><strong>{text}</strong>{(who || where) && <div class="muted small">{[who && r.who, where].filter(Boolean).join(' · ')}</div>}</div>
+              <time class="muted small" datetime={r.at}>{time(r.at)}</time></li>
+          );
+        })}
+      </ul>
+    </section>
+  ))}
+  {rows.length > 0 && <p class="muted small" style="margin:.75rem 0 0">Times are Pacific Time (Seattle).</p>}
+  {(skip > 0 || rows.length > size) && (
+    <nav class="row" style="margin-top:1rem" aria-label="Pages">
+      {skip > 0 && <a class="btn sm ghost" href={page(skip - size)}>← Newer</a>}
+      {rows.length > size && <a class="btn sm ghost" href={page(skip + size)}>Older →</a>}
+    </nav>
+  )}
+</div>

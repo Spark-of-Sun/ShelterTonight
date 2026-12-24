@@ -1,0 +1,90 @@
+---
+import Staff from '../../layouts/Staff.astro';
+import RoleCard from '../../components/RoleCard.astro';
+const { db, user } = Astro.locals as any;
+await db.rpc('claim_invites');   // pick up invitations sent to this verified email
+const [{ data: mems }, { data: dev }, { data: apps }] = await Promise.all([
+  db.from('memberships').select('id, role, org_id, organizations(legal_name, status)').eq('user_id', user.id).eq('active', true),
+  db.from('developers').select('user_id').eq('user_id', user.id).maybeSingle(),
+  db.from('organizations').select('id, legal_name, status, status_reason').eq('created_by', user.id),
+]);
+const admin = (mems ?? []).filter((m: any) => m.role === 'admin');
+const manager = (mems ?? []).filter((m: any) => m.role === 'manager');
+const statusPill: Record<string, string> = { submitted: 'pri', checking: 'vio', approved: 'ok', rejected: 'bad', suspended: 'bad', closed: '' };
+const [{ data: canApi }, { data: keys }] = await Promise.all([db.rpc('is_api_account'), db.from('api_keys').select('id').limit(1)]);
+const isApi = canApi && (keys ?? []).length > 0;
+const waiting = (apps ?? []).some((a: any) => a.status === 'submitted' || a.status === 'checking');
+const means: Record<string, string> = { submitted: 'Waiting for review', checking: 'Being checked', approved: 'Approved', rejected: 'Not approved', suspended: 'Suspended', closed: 'Closed' };
+const hour = Number(new Date().toLocaleString('en-US', { timeZone: 'America/Los_Angeles', hour: 'numeric', hourCycle: 'h23' }));
+const hello = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+const first = (user.name || user.email).split(/[\s@(]/)[0];
+---
+<Staff title={`${hello}, ${first} ✨`} subtitle="Here is everything you can do today." eyebrow="🏠 Home">
+  {!user.emailVerified && <div class="notice warn rise">📧 Please confirm your email address. Invitations appear only after it is confirmed.</div>}
+  {(manager.length > 0 || admin.length > 0 || dev || isApi) && <h2 class="rise">{isApi ? 'Your account' : 'Your roles'}</h2>}
+  <div class="grid cols-2" style="margin-bottom:1.5rem">
+    {admin.map((m: any, i: number) => <RoleCard role="admin" org={m.organizations?.legal_name} i={i} />)}
+    {manager.length > 0 && <RoleCard role="manager" org={manager.map((m: any) => m.organizations?.legal_name).join(', ')} i={2} />}
+    {dev && <RoleCard role="developer" i={3} />}
+    {isApi && <RoleCard role="api" i={0} />}
+  </div>
+  {(manager.length > 0 || admin.length > 0 || dev || isApi) && <h2 class="rise">Go to</h2>}
+  <div class="grid cols-3">
+    {manager.length > 0 && (
+      <a class="card lift rise" style="--i:1;color:inherit;text-decoration:none" href="/dash/shelters">
+        <div style="font-size:2.6rem" class="pop">🛏️</div>
+        <h2>My shelter</h2>
+        <p class="muted">Update free beds and check-in status.</p>
+        <span class="pill ok">{manager.map((m: any) => m.organizations?.legal_name).join(' · ')}</span>
+        <div style="margin-top:1rem"><span class="btn">Open →</span></div>
+      </a>
+    )}
+    {admin.map((m: any, i: number) => (
+      <div class="card lift rise" style={`--i:${i + 2}`}>
+        <div style="font-size:2.6rem" class="pop">🏢</div>
+        <h2>{m.organizations?.legal_name}</h2>
+        <p><span class={`pill ${statusPill[m.organizations?.status]}`}>{m.organizations?.status}</span> <span class="pill vio">Admin</span></p>
+        <p class="muted small">You can see every bed update. Only managers change counts.</p>
+        <div class="row">
+          <a class="btn sm" href={`/dash/org/${m.org_id}`}>📊 Overview</a>
+          <a class="btn ghost sm" href={`/dash/org/${m.org_id}?tab=locations`}>📍 Locations</a>
+          <a class="btn ghost sm" href={`/dash/org/${m.org_id}?tab=team`}>👥 Team</a>
+        </div>
+      </div>
+    ))}
+    {dev && (
+      <a class="card lift rise" style="--i:6;color:inherit;text-decoration:none" href="/dev">
+        <div style="font-size:2.6rem" class="pop">🛠️</div>
+        <h2>Developer review</h2>
+        <p class="muted">Verify, approve or suspend organizations.</p>
+        <span class="btn">Review →</span>
+      </a>
+    )}
+    {isApi && (
+      <a class="card lift rise" style="--i:1;color:inherit;text-decoration:none" href="/dash/api-keys">
+        <div style="font-size:2.6rem" class="pop">🔑</div>
+        <h2>API keys</h2>
+        <p class="muted">Create a key and read shelter data in your own app.</p>
+        <span class="btn">Open →</span>
+      </a>
+    )}
+    {(apps ?? []).length > 0 && (
+      <div class="card rise" style="--i:7">
+        <div style="font-size:2.6rem">📨</div>
+        <h2>My requests</h2>
+        {waiting && <p class="muted">We are checking your organization and may call its public phone number. Sign in again to see the result.</p>}
+        {apps.map((a: any) => <p style="margin:.3rem 0">{a.legal_name} <span class={`pill ${statusPill[a.status]}`}>{means[a.status] ?? a.status}</span>{a.status_reason && <span class="muted small"> · {a.status_reason}</span>}</p>)}
+      </div>
+    )}
+  </div>
+  {!manager.length && !admin.length && !dev && !waiting && (
+    <div class="card empty rise" style="--i:2;margin-top:1.5rem">
+      <div class="big">🌱</div>
+      <h2>Do you work for a shelter?</h2>
+      <p class="muted">If your organization invited you, ask its admin to check they used <strong>{user.email}</strong>, then reload.</p>
+      <p class="muted">Represent an NGO, government agency, faith group or community organization?</p>
+      <a class="btn" href="/dash/apply">📝 Request access</a>
+      {!isApi && <p class="muted" style="margin-bottom:0">Building an app with shelter data? <a href="/dash/api-keys">Create an API key</a></p>}
+    </div>
+  )}
+</Staff>

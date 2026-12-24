@@ -1,0 +1,37 @@
+---
+// Forgotten password: emails a link to /set-password. Says the same thing whether or not the account exists.
+import Staff from '../layouts/Staff.astro';
+import AuthHero from '../components/AuthHero.astro';
+import { anon } from '../lib/backend';
+let sent = '';
+let error = '';
+if (Astro.request.method === 'POST') {
+  const email = String((await Astro.request.formData()).get('email') ?? '').trim();
+  const r = await anon().auth.requestPasswordReset({ email, redirectTo: `${Astro.url.origin}/set-password?reset=1` });
+  if (r.error) error = r.error.status === 429 ? 'Too many attempts. Wait a minute and try again.' : 'Not sent. Check the email address and try again.';
+  else sent = email;
+}
+---
+<Staff title="Forgot password" bare flash={error ? { kind: 'bad', text: error } : null}>
+  <div class="auth">
+    <AuthHero title="Forgot your password? 🔑" text="It happens. We email you a link to choose a new one." />
+    <section class="panel">
+      <div class="card pop">
+        {sent ? (
+          <div class="empty"><div class="big">📬</div><h2>Check your email</h2>
+            <p class="muted">If <strong>{sent}</strong> has an account, a link is on its way. It is titled "Reset your password".</p>
+            <a class="btn" href="/login">Go to sign in</a></div>
+        ) : (<>
+          <h2>📧 Your email</h2>
+          {error && <div class="notice bad" role="alert">⚠️ {error}</div>}
+          <form method="post">
+            <label class="f" for="email">Email you sign in with</label>
+            <input id="email" name="email" type="email" autocomplete="username" required />
+            <button class="btn" type="submit" style="width:100%;margin-top:1.25rem">Email me a link →</button>
+          </form>
+          <hr /><p class="small" style="margin:0"><a href="/login">Back to sign in</a></p>
+        </>)}
+      </div>
+    </section>
+  </div>
+</Staff>

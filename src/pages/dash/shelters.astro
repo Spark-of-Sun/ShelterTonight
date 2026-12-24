@@ -1,0 +1,99 @@
+---
+// Manager screen. Bed counts use the BedCounter island; status and reports are plain forms.
+// Only assigned managers can change anything here; the database enforces it.
+import Staff from '../../layouts/Staff.astro';
+import BedCounter from '../../components/staff/BedCounter';
+import { ageText } from '../../lib/util';
+import { says, ANSWER } from '../../lib/reports';
+import { dict } from '../../lib/i18n';
+const t = dict('en');
+const { db, user } = Astro.locals as any;
+let flash: { kind: 'ok' | 'warn' | 'bad'; text: string } | null = null;
+
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  const a = String(fd.get('action'));
+  const shelter = String(fd.get('shelter') ?? '');
+  let r: any = null;
+  if (a === 'confirm') r = await db.rpc('confirm_no_change', { p_shelter: shelter });
+  else if (a === 'status') r = await db.rpc('set_shelter_status', { p_shelter: shelter, p_status: String(fd.get('status')), p_reason: String(fd.get('reason') ?? '') });
+  else if (a === 'answer') r = await db.rpc('answer_report', { p_report: Number(fd.get('report')), p_answer: String(fd.get('answer') ?? ''), p_note: String(fd.get('note') ?? '') });
+  const ok = r && !r.error && r.data?.result === 'ok';
+  const okText: Record<string, string> = { confirm: 'Status updated. Visitors see it was checked just now.', status: `Check-in status set to ${fd.get('status')}.`, answer: 'Sent to your admin.' };
+  flash = ok ? { kind: 'ok', text: okText[a] } : { kind: 'bad', text: r?.data?.result === 'denied' ? 'You are not assigned to this shelter.' : r?.data?.result === 'closed' ? 'Your admin already closed this report.' : 'Not saved. Check your connection and try again.' };
+}
+
+const { data: asg } = await db.from('assignments').select('shelter_id, memberships!inner(user_id, role, active)')
+  .eq('memberships.user_id', user.id).eq('memberships.role', 'manager').eq('memberships.active', true);
+const ids = [...new Set((asg ?? []).map((x: any) => x.shelter_id))];
+const none = { data: [] };
+const [{ data: shelters }, { data: avail }, { data: statuses }, { data: reports }] = ids.length ? await Promise.all([
+  db.from('shelters').select('id, name, address, approval, organizations(legal_name)').in('id', ids).order('name'),
+  db.from('availability').select('*').in('shelter_id', ids).order('grp'),
+  db.from('shelter_status').select('*').in('shelter_id', ids),
+  db.from('reports').select('*').in('shelter_id', ids).is('resolved_at', null).order('last_at', { ascending: false }),
+]) : [none, none, none, none];
+const label: Record<string, string> = { men: '🧍‍♂️ Men', women: '🧍‍♀️ Women', families: '👨‍👩‍👧 Families' };
+---
+<Staff title="My shelter" subtitle="Set how many beds are free, then press Save. Visitors see it straight away." eyebrow="🛏️ Manager" flash={flash}
+  help="Visitors see how old your numbers are. After 4 hours they see “Call first”. After 24 hours the numbers are hidden.">
+  {ids.length === 0 && <div class="card empty rise"><div class="big">🧭</div><h2>No shelter yet</h2><p class="muted">Each manager looks after one shelter. Ask your organization admin to choose you for yours.</p></div>}
+  <div class="grid cols-2">
+    {(shelters ?? []).map((s: any, i: number) => {
+      const st = (statuses ?? []).find((x: any) => x.shelter_id === s.id);
+      const rows = (avail ?? []).filter((a: any) => a.shelter_id === s.id);
+      const reps = (reports ?? []).filter((r: any) => r.shelter_id === s.id);
+      const open = reps.filter((r: any) => !r.answered_at).length;
+      return (
+        <section class="card rise" style={`--i:${i}`}>
+          <div class="row" style="align-items:flex-start">
+            <div class="grow">
+              <h2 style="margin:0">{s.name}</h2>
+              <div class="muted small">🏢 {s.organizations?.legal_name} · 📍 {s.address}</div>
+            </div>
+            {st?.status === 'closed' ? <span class="pill bad"><span class="dot"></span> Closed</span> : <span class="pill ok"><span class="dot live"></span> Open</span>}
+            {s.approval !== 'approved' && <span class="pill warn">{s.approval}: not public</span>}
+          </div>
+          <div style="margin:1rem 0">
+            {rows.length === 0 && <div class="notice warn">No capacity set yet. Ask your admin to set capacity for each group.</div>}
+            {rows.map((a: any) => (
+              <BedCounter client:load shelter={s.id} grp={a.grp} label={label[a.grp]} capacity={a.capacity} unit={a.unit}
+                free={a.free_count} version={a.version} updatedAt={a.updated_at} by={a.updated_by_name} />
+            ))}
+          </div>
+          {rows.length > 0 && (
+            <form method="post" class="still"><input type="hidden" name="action" value="confirm" /><input type="hidden" name="shelter" value={s.id} />
+              <span class="grow"><strong>Nothing changed?</strong><br /><span class="muted small">Click to update the status to now, with the same numbers.</span></span>
+              <button class="btn" type="submit">🔄 Update status</button></form>
+          )}
+          <div class="row">
+            {st?.status === 'closed'
+              ? <form method="post"><input type="hidden" name="action" value="status" /><input type="hidden" name="shelter" value={s.id} /><input type="hidden" name="status" value="open" /><button class="btn teal" type="submit">🟢 Reopen check-in</button></form>
+              : <form method="post" class="row grow" data-confirm={`Close check-in at ${s.name}? Visitors will see it as temporarily closed.`}><input type="hidden" name="action" value="status" /><input type="hidden" name="shelter" value={s.id} /><input type="hidden" name="status" value="closed" />
+                  <input class="grow" type="text" name="reason" placeholder="Reason, e.g. flooding" maxlength="200" aria-label="Reason for closing" /><button class="btn danger" type="submit">Close</button></form>}
+          </div>
+          {st?.status === 'closed' && st.reason && <p class="muted small">Reason shown to visitors: {st.reason}</p>}
+          <div class="row small muted" style="margin-top:.75rem"><a href={`/dash/location?id=${s.id}`}>✏️ Edit details</a>{s.approval === 'approved' && <> · <a href={`/poster/${s.id}`}>🖨️ Door poster</a></>}</div>
+          {reps.length > 0 && (
+            <>
+              <hr />
+              <h3>🚩 Is this right? {open > 0 && <span class="badge">{open}</span>}</h3>
+              <p class="muted small" style="margin:0">Visitors reported these. Check, correct the beds or check-in above if needed, then answer. Your admin closes the report.</p>
+              {reps.map((r: any) => (
+                <form method="post" class="report-ask">
+                  <input type="hidden" name="action" value="answer" /><input type="hidden" name="report" value={r.id} />
+                  <div><strong>{says(r)}</strong> <span class="muted small">· {ageText(r.last_at, t)}</span>{r.asked_at && !r.answered_at && <span class="pill warn">{r.asked_by} asks you</span>}</div>
+                  {r.note && <div class="muted">“{r.note}”</div>}
+                  {r.answered_at ? <div class="small">✅ You answered: {ANSWER[r.answer]} Waiting for your admin.</div> : <>
+                    <input type="text" name="note" placeholder="Note for your admin (optional)" maxlength="300" aria-label="Note for your admin (optional)" />
+                    <div class="row"><button class="btn sm teal" name="answer" value="fixed">✅ It was wrong. I fixed it</button><button class="btn sm ghost" name="answer" value="correct">👍 The listing is right</button></div>
+                  </>}
+                </form>
+              ))}
+            </>
+          )}
+        </section>
+      );
+    })}
+  </div>
+</Staff>

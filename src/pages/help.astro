@@ -1,0 +1,19 @@
+---
+import Base from '../layouts/Base.astro';
+import QRCode from 'qrcode';
+import { dict } from '../lib/i18n';
+import { SITE_HOST } from '../lib/site';
+const t = dict(Astro.locals.lang);
+const qr = await QRCode.toString(`https://${SITE_HOST}`, { type: 'svg', margin: 3, errorCorrectionLevel: 'M' });
+---
+<Base title={t.askHelp} noEmergency>
+  <div style="background:#1d2b36;color:#fff;border-radius:16px;padding:2rem 1.25rem;text-align:center;margin:1rem 0">
+    <p style="font-size:2.2rem;line-height:1.2;font-weight:800;margin:0 0 1.5rem">🙋 {t.showThis}</p>
+    <p style="font-size:1.3rem;margin:0">{t.showSub}</p>
+    <div class="qr" role="img" aria-label={`QR code: ${SITE_HOST}`} set:html={qr} />
+    <p style="font-size:1.5rem;font-weight:800;color:#ffa84d;overflow-wrap:anywhere;margin:.5rem 0 1.5rem">{SITE_HOST.split('.').map((x, i) => <>{i > 0 && <><wbr />.</>}{x}</>)}</p>
+    <p style="font-size:1.3rem;margin:0">📞 <a href="tel:211" style="color:#ffa84d">211</a> · 🚨 <a href="tel:911" style="color:#ffa84d">911</a></p>
+  </div>
+  <p><a class="btn alt" href="/">↩️ {t.back}</a></p>
+  <style is:inline>.qr{width:min(15rem,80%);margin:1rem auto;border-radius:12px;overflow:hidden;background:#fff}.qr svg{display:block;width:100%;height:auto}</style>
+</Base>

@@ -1,0 +1,14 @@
+---
+import { ROLES, type RoleKey } from '../lib/roles';
+interface Props { role: RoleKey; org?: string; i?: number }
+const { role, org, i = 0 } = Astro.props;
+const r = ROLES[role];
+---
+<div class="card rise" style={`--i:${i}`}>
+  <div class="row"><span style="font-size:2rem">{r.icon}</span>
+    <div class="grow"><h3 style="margin:0">{role === 'api' ? 'You have' : 'You are'} {/^[AEIOU]/.test(r.name) ? 'an' : 'a'} {r.name}</h3><div class="muted small">{org ? `${org} · ` : ''}{r.who}</div></div></div>
+  <div class="grid cols-2" style="margin-top:.75rem;gap:.75rem">
+    <div><strong class="small" style="color:var(--teal)">✅ You can</strong><ul class="small" style="margin:.3rem 0 0;padding-left:1.1rem">{r.can.map((c) => <li>{c}</li>)}</ul></div>
+    <div><strong class="small" style="color:var(--red)">🚫 You can't</strong><ul class="small" style="margin:.3rem 0 0;padding-left:1.1rem">{r.cant.map((c) => <li>{c}</li>)}</ul></div>
+  </div>
+</div>

@@ -1,0 +1,47 @@
+---
+import Base from '../../layouts/Base.astro';
+import { dict } from '../../lib/i18n';
+import { anon } from '../../lib/backend';
+import { formToken, checkHuman } from '../../lib/humancheck';
+import { isShelterRef } from '../../lib/util';
+import { clientIp } from '../../lib/open';
+const { id } = Astro.params;
+const t = dict(Astro.locals.lang);
+if (!isShelterRef(id)) return Astro.redirect('/');
+let result: string | null = null;
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  let addr: string | undefined; try { addr = Astro.clientAddress; } catch {}
+  const check = checkHuman(Astro.request, fd, id, clientIp(Astro.request, addr));
+  if (check === 'drop') result = 'ok';
+  else if (check === 'limited') result = 'limited';
+  else if (check === 'retry') result = 'error';
+  else {
+    const { data, error } = await anon().rpc('submit_report', {
+      p_shelter: id, p_reason: String(fd.get('reason') ?? ''), p_note: String(fd.get('note') ?? '').slice(0, 500),
+    });
+    result = error ? 'error' : data;
+  }
+}
+const token = formToken(id);
+const reasons = [['full', t.rFull], ['closed', t.rClosed], ['wrong_address', t.rAddr], ['wrong_rules', t.rRules], ['other', t.rOther]];
+---
+<Base title={t.reportTitle}>
+  <p><a href={`/shelter/${id}`}>↩️ {t.back}</a></p>
+  <h1>🚩 {t.reportTitle}</h1>
+  {result === 'ok' && <p class="notice" role="status">✅ {t.reportThanks}</p>}
+  {result === 'limited' && <p class="notice warn" role="status">{t.reportLimited}</p>}
+  {(result === 'error' || result === 'not_found' || result === 'invalid') && <p class="notice bad" role="alert">⚠️ {t.notSent}</p>}
+  {result !== 'ok' && result !== 'limited' && (
+    <form method="post">
+      <input type="hidden" name="t" value={token} />
+      <div aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden"><label>Website <input type="text" name="website" tabindex="-1" autocomplete="off" /></label></div>
+      <fieldset style="border:0;padding:0"><legend><strong>{t.reportWhy}</strong></legend>
+        <div class="big-choice">{reasons.map(([v, l]) => <label><input type="radio" name="reason" value={v} required /> {l}</label>)}</div>
+      </fieldset>
+      <label class="f" for="note">{t.note}</label>
+      <textarea id="note" name="note" maxlength="500"></textarea>
+      <p><button type="submit">📨 {t.send}</button></p>
+    </form>
+  )}
+</Base>

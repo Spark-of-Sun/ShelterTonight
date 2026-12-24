@@ -1,0 +1,314 @@
+---
+// Organization admin: view-only overview with charts, location approval, team, reports, activity and profile.
+import Staff from '../../../layouts/Staff.astro';
+import StatCards from '../../../components/staff/StatCards';
+import Charts from '../../../components/staff/Charts';
+import { freshness, ageText } from '../../../lib/util';
+import { dict } from '../../../lib/i18n';
+import ActivityList from '../../../components/ActivityList.astro';
+import ReportCard from '../../../components/ReportCard.astro';
+import { step, byUrgency, type Step } from '../../../lib/reports';
+import { sendInviteEmail } from '../../../lib/invite';
+const t = dict('en');
+const { db, user } = Astro.locals as any;
+const { id } = Astro.params;
+const rawTab = Astro.url.searchParams.get('tab') ?? 'overview';
+const tab = rawTab === 'inbox' ? 'reports' : rawTab;
+const { data: me } = await db.from('memberships').select('id').eq('org_id', id).eq('user_id', user.id).eq('role', 'admin').eq('active', true).maybeSingle();
+if (!me) return Astro.redirect('/dash');
+
+let flash: { kind: 'ok' | 'warn' | 'bad'; text: string } | null = null;
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  const a = String(fd.get('action'));
+  const ok = (r: any) => !r.error && (!r.data?.result || r.data.result === 'ok');
+  let r: any; let good = ''; const badText = 'Not saved. Please try again.';
+  const why: Record<string, string> = {
+    busy: 'This person already manages another shelter. One manager looks after one shelter.',
+    is_admin: 'You are the admin of this organization. Choose someone else as the manager.',
+    invalid: 'Check the email address and try again.', no_manager: 'This shelter has no manager to ask. Choose one in Team.', closed: 'This report is already closed.', newer: 'Visitors already sent a newer report about this. Use that one.', still_active: 'Remove their access first.', last_admin: 'Hand the admin role to someone else first.',
+  };
+  if (a === 'approval') {
+    const pub = fd.get('approval') === 'approved';
+    r = await db.from('shelters').update({ approval: pub ? 'approved' : 'removed' }).eq('id', String(fd.get('shelter'))).eq('org_id', id).select('id');
+    good = pub ? 'Visitors can see this shelter now.' : 'Visitors no longer see this shelter.'; if (!r.error && !r.data?.length) r = { error: true };
+  }
+  else if (a === 'invite') {
+    const who = String(fd.get('email')).trim(), name = String(fd.get('name') ?? '').trim();
+    r = await db.rpc('invite_member', { p_org: id, p_email: who, p_role: 'manager', p_name: name });
+    if (ok(r)) r = await db.rpc('set_assignment', { p_membership: r.data.id, p_shelter: String(fd.get('shelter')), p_on: true });
+    if (ok(r)) {
+      const mail = await sendInviteEmail(Astro.url.origin, who, name);
+      good = mail.status === 'sent' ? `${who} is the manager. We emailed a link, titled "Reset your password", to choose a password.`
+        : mail.status === 'existing' ? `${who} is the manager. They already have an account and will see the shelter at their next sign-in. No password yet? "Forgot your password?" on the sign-in page sends a link.`
+        : `${who} is the manager, but the email could not be sent. Ask them to sign up at /signup with this address.`;
+    }
+  }
+  else if (a === 'assign') { r = await db.rpc('set_assignment', { p_membership: Number(fd.get('member')), p_shelter: String(fd.get('shelter')), p_on: fd.get('on') !== '0' }); good = 'Manager changed. It works straight away.'; }
+  else if (a === 'active') { r = await db.rpc('set_member_active', { p_membership: Number(fd.get('member')), p_active: fd.get('active') === '1' }); good = fd.get('active') === '1' ? 'Access given back. Now choose their shelter.' : 'Access removed. Their shelter needs a new manager.'; }
+  else if (a === 'delete') { r = await db.rpc('delete_member', { p_membership: Number(fd.get('member')) }); good = 'Deleted.'; }
+  else if (a === 'handover') { r = await db.rpc('hand_over_admin', { p_membership: Number(fd.get('member')) }); if (ok(r)) return Astro.redirect('/dash', 303); }
+  else if (a === 'ask') { r = await db.rpc('ask_manager', { p_report: Number(fd.get('report')) }); good = 'Asked. The answer will come back to To do.'; }
+  else if (a === 'close') { r = await db.rpc('close_report', { p_report: Number(fd.get('report')), p_outcome: String(fd.get('outcome') ?? ''), p_note: String(fd.get('note') ?? '') }); good = 'Closed. Made a mistake? Reopen it in Done.'; }
+  else if (a === 'reopen') { r = await db.rpc('reopen_report', { p_report: Number(fd.get('report')) }); good = 'Reopened. It is back in To do.'; }
+  else if (a === 'profile') {
+    const f = (k: string) => String(fd.get(k) ?? '').trim().slice(0, 300) || null;
+    r = await db.from('organizations').update({ website: f('website'), hq_address: f('hq_address'), service_area: f('service_area'), public_phone: f('public_phone'), public_email: f('public_email'), main_contact: f('main_contact'), backup_contact: f('backup_contact') }).eq('id', id).select('id');
+    good = 'Profile saved.';
+  }
+  flash = r && ok(r) ? { kind: 'ok', text: good } : { kind: 'bad', text: why[r?.data?.result] ?? badText };
+}
+
+const [{ data: org }, { data: shelters }, { data: members }] = await Promise.all([
+  db.from('organizations').select('*').eq('id', id).single(),
+  db.from('shelters').select('id, name, address, approval, phone, id_policy, gender_policy, age_limits, curfew, main_rules').eq('org_id', id).order('name'),
+  db.from('memberships').select('*').eq('org_id', id).order('role').order('invite_email'),
+]);
+const sids = (shelters ?? []).map((s: any) => s.id);
+const none = { data: [] };
+const [{ data: avail }, { data: statuses }, { data: asg }, { data: reports }] = sids.length ? await Promise.all([
+  db.from('availability').select('*').in('shelter_id', sids),
+  db.from('shelter_status').select('*').in('shelter_id', sids),
+  db.from('assignments').select('*').in('shelter_id', sids),
+  db.from('reports').select('*').in('shelter_id', sids).order('resolved_at', { ascending: false, nullsFirst: true }).limit(200),
+]) : [none, none, none, none];
+const who = Astro.url.searchParams.get('who') || null;
+const skip = Math.max(0, Math.trunc(Number(Astro.url.searchParams.get('skip')) || 0));
+const { data: log } = tab === 'activity' ? await db.rpc('activity', { p_org: id, p_actor: who, p_skip: skip }) : none;
+const nameOf = (sid: string) => (shelters ?? []).find((s: any) => s.id === sid)?.name ?? '';
+const managersOf = (sid: string) => (asg ?? []).filter((a: any) => a.shelter_id === sid).map((a: any) => (members ?? []).find((m: any) => m.id === a.membership_id)).filter((m: any) => m?.active);
+const approved = (shelters ?? []).filter((s: any) => s.approval === 'approved');
+const liveAvail = (avail ?? []).filter((a: any) => approved.some((s: any) => s.id === a.shelter_id));
+const fr = liveAvail.map((a: any) => freshness(a.updated_at));
+const openReports = (reports ?? []).filter((r: any) => !r.resolved_at).length;
+const stats = [
+  { label: 'Free beds now', value: liveAvail.filter((a: any) => freshness(a.updated_at) !== 'hidden').reduce((n: number, a: any) => n + a.free_count, 0), icon: '🛏️', tone: 'ok' as const, hint: 'Counted only where fresh' },
+  { label: 'Public locations', value: approved.length, icon: '📍', tone: 'pri' as const, hint: `${(shelters ?? []).length - approved.length} hidden` },
+  { label: 'Overdue counts', value: fr.filter((f: string) => f === 'hidden').length, icon: '⏰', tone: 'bad' as const, hint: 'Older than 24 hours' },
+  { label: 'Open reports', value: openReports, icon: '🚩', tone: 'warn' as const, hint: 'See Reports' },
+];
+const occupancy = approved.flatMap((s: any) => (avail ?? []).filter((a: any) => a.shelter_id === s.id).map((a: any) => ({
+  name: `${s.name.replace(/ (Shelter|Program|Place|House|Center|Rooms)$/,'').slice(0, 20)} · ${a.grp}`, free: a.free_count, taken: a.capacity - a.free_count, unit: a.unit })));
+const freshCounts = { confirmed: fr.filter((f: string) => f === 'confirmed').length, callFirst: fr.filter((f: string) => f === 'callFirst').length, hidden: fr.filter((f: string) => f === 'hidden').length };
+const lists: Record<Step, any[]> = { todo: [], waiting: [], done: [] };
+for (const r of reports ?? []) lists[step(r)].push(r);
+lists.todo.sort(byUrgency);
+lists.waiting.sort((a, b) => (a.asked_at < b.asked_at ? -1 : 1));
+lists.done.sort((a, b) => (a.resolved_at > b.resolved_at ? -1 : 1));
+const asked = Astro.url.searchParams.get('show');
+const show: Step = asked === 'waiting' || asked === 'done' ? asked : 'todo';
+const titles: Record<string, [string, string, string]> = {
+  overview: ['Updates overview', 'View only: managers change counts, you see who changed what and when.', '📊 Overview'],
+  locations: ['Locations', 'New locations stay hidden from the public until you approve them.', '📍 Locations'],
+  team: ['Team', 'One manager for each shelter. Changes work straight away.', '👥 Team'],
+  reports: ['Reports', 'Visitors told you something is wrong. Check it, then close it.', '🚩 Reports'],
+  activity: ['Activity', 'What you and your managers have done, newest first.', '🧾 Activity'],
+  profile: ['Organization profile', 'What visitors and the ShelterTonight team see about you.', '⚙️ Organization'],
+};
+const [title, subtitle, eyebrow] = titles[tab] ?? titles.overview;
+const helps: Record<string, string> = {
+  overview: 'This page is view only. If a count is overdue, message the shelter\u2019s manager or choose another one in Team.',
+  locations: 'Approve makes a location public. Remove hides it. Set capacity in Edit; managers then update free beds.',
+  team: 'Each manager runs one shelter, and only they can change its beds. Is someone away? Give the shelter to someone else here.',
+  reports: 'Reports never change a listing by themselves. Beds and check-in: ask the manager. Address and rules: edit the listing yourself.',
+  activity: 'Bed counts, check-in, listings, reports and team changes are recorded here. Choose a person to see only their actions.',
+  profile: 'Your legal name and type are fixed after review. Contact ShelterTonight to change them.',
+};
+const managerCount = (sid: string) => managersOf(sid).length;
+const steps = [
+  { done: (shelters ?? []).length > 0, text: 'Add your first location', href: `/dash/location?org=${id}` },
+  { done: (avail ?? []).length > 0, text: 'Set capacity for each group (Edit a location)', href: `?tab=locations` },
+  { done: approved.length > 0, text: 'Approve a location so visitors can see it', href: `?tab=locations` },
+  { done: (members ?? []).some((m: any) => m.role === 'manager' && m.active), text: 'Invite a shelter manager', href: `?tab=team` },
+  { done: approved.length > 0 && approved.every((s: any) => managerCount(s.id) > 0), text: 'Give every public shelter a manager', href: `?tab=team` },
+  { done: false, text: 'Print the door poster for each shelter', href: approved[0] ? `/poster/${approved[0].id}` : '?tab=locations', optional: true },
+];
+const doneCount = steps.filter((s) => s.done).length;
+---
+<Staff title={title} subtitle={subtitle} eyebrow={`${eyebrow} · ${org?.legal_name ?? ''}`} flash={flash} help={helps[tab]}>
+  {org?.status !== 'approved' && <div class="notice warn rise">⚠️ Organization status: <strong>{org?.status}</strong>. Listings are public only while approved.</div>}
+
+  {tab === 'overview' && (
+    <>
+      {doneCount < 5 && (
+        <div class="card rise" style="margin-bottom:1.25rem">
+          <div class="row"><h2 class="grow" style="margin:0">🚀 Set up your organization</h2><span class="pill pri">{doneCount} of {steps.length} done</span></div>
+          <div class="bar" style="margin:.75rem 0"><i style={`width:${(doneCount / steps.length) * 100}%`}></i></div>
+          {steps.map((s) => <div class="row" style="padding:.35rem 0"><span>{s.done ? '✅' : '⬜'}</span><a class="grow" href={s.href} style={s.done ? 'color:var(--muted);text-decoration:line-through' : ''}>{s.text}</a></div>)}
+        </div>
+      )}
+      <StatCards client:load items={stats} />
+      {occupancy.length > 0 && <Charts client:only="react" occupancy={occupancy} fresh={freshCounts} />}
+      <div class="table-wrap rise" style="--i:3"><table>
+        <thead><tr><th>Shelter</th><th>Group</th><th>Free</th><th>Label visitors see</th><th>Last update</th><th>Check-in</th><th>Manager</th></tr></thead>
+        <tbody>
+          {approved.flatMap((s: any) => {
+            const rows = (avail ?? []).filter((a: any) => a.shelter_id === s.id);
+            const st = (statuses ?? []).find((x: any) => x.shelter_id === s.id);
+            const mg = managersOf(s.id);
+            return (rows.length ? rows : [null]).map((a: any, i: number) => {
+              const f = a ? freshness(a.updated_at) : 'hidden';
+              return (
+                <tr>
+                  <td>{i === 0 && <><strong>{s.name}</strong><div><a class="small" href={`/poster/${s.id}`}>🖨️ Poster</a></div></>}</td>
+                  <td>{a ? a.grp : '—'}</td>
+                  <td>{a ? <><strong>{a.free_count}</strong> / {a.capacity} {a.unit}<div class="bar" style="width:6rem;margin-top:.3rem"><i style={`width:${a.capacity ? (a.free_count / a.capacity) * 100 : 0}%`}></i></div></> : <span class="muted">No capacity set</span>}</td>
+                  <td>{f === 'confirmed' ? <span class="pill ok">✅ Confirmed</span> : f === 'callFirst' ? <span class="pill warn">⚠️ Call first</span> : <span class="pill bad">⏰ Overdue: hidden</span>}</td>
+                  <td>{a ? <>{ageText(a.updated_at, t)}<div class="muted small">{a.updated_by_name ?? ''}</div></> : '—'}</td>
+                  <td>{i === 0 && (st?.status === 'closed' ? <span class="pill bad">Closed{st.reason ? `: ${st.reason}` : ''}</span> : <span class="pill ok">Open</span>)}</td>
+                  <td>{i === 0 && <>{mg.map((m: any) => m.display_name || m.invite_email).join(', ') || '—'}{mg.length === 0 && <div><span class="pill warn">Needs a manager</span></div>}</>}</td>
+                </tr>
+              );
+            });
+          })}
+        </tbody>
+      </table></div>
+      {approved.length === 0 && <div class="card empty"><div class="big">📍</div><p>No approved locations yet.</p><a class="btn" href="?tab=locations">Add one</a></div>}
+    </>
+  )}
+
+  {tab === 'locations' && (
+    <>
+      <p class="rise"><a class="btn" href={`/dash/location?org=${id}`}>➕ Add a location</a></p>
+      <div class="grid cols-3">
+        {(shelters ?? []).map((s: any, i: number) => (
+          <div class="card lift rise" style={`--i:${i}`}>
+            <div class="row" style="justify-content:space-between"><h3 style="margin:0">{s.name}</h3>
+              {s.approval === 'approved' ? <span class="pill ok">Public</span> : s.approval === 'proposed' ? <span class="pill warn">Proposed · hidden</span> : <span class="pill bad">Removed</span>}</div>
+            <p class="muted small">📍 {s.address}<br />👤 {managersOf(s.id).map((m: any) => m.display_name || m.invite_email)[0] ?? 'No manager yet'}</p>
+            <div class="row">
+              <a class="btn ghost sm" href={`/dash/location?id=${s.id}`}>✏️ Edit</a>
+              {s.approval !== 'approved' && <form method="post" data-confirm={`Approve ${s.name}? It becomes visible to the public right away.`}><input type="hidden" name="action" value="approval" /><input type="hidden" name="shelter" value={s.id} /><input type="hidden" name="approval" value="approved" /><button class="btn teal sm" type="submit">✅ Approve</button></form>}
+              {s.approval !== 'removed' && <form method="post" data-confirm={`Remove ${s.name}? It disappears from public search and maps immediately.`}><input type="hidden" name="action" value="approval" /><input type="hidden" name="shelter" value={s.id} /><input type="hidden" name="approval" value="removed" /><button class="btn danger sm" type="submit">Remove</button></form>}
+            </div>
+          </div>
+        ))}
+      </div>
+    </>
+  )}
+
+  {tab === 'team' && (
+    <>
+      <form method="post" class="card rise" style="margin-bottom:1.5rem"><input type="hidden" name="action" value="invite" />
+        <h2>✉️ Invite a manager</h2>
+        <div class="small" style="font-weight:800;margin:0 0 .4rem">1. Who are they?</div>
+        <div class="row">
+          <input class="grow" type="email" name="email" placeholder="Their email, e.g. maria@shelter.org" required aria-label="Email" />
+          <input class="grow" type="text" name="name" placeholder="Their name (optional)" aria-label="Name" maxlength="100" />
+        </div>
+        <div class="small" style="font-weight:800;margin:1rem 0 .4rem">2. Which shelter will they run?</div>
+        <div class="row" style="gap:.4rem">{(shelters ?? []).filter((x: any) => x.approval !== 'removed').map((x: any) => { const now = managersOf(x.id)[0]; return (
+          <label class="check small"><input type="radio" name="shelter" value={x.id} required /> <span>{x.name}{now && <span class="muted"> (replaces {now.display_name || now.invite_email})</span>}</span></label>); })}</div>
+        <div class="row" style="margin-top:1.25rem"><button class="btn" type="submit">📨 Send invitation</button>
+          <span class="muted small grow">We email them a link to choose a password. People who already have an account see the invitation at their next sign-in.</span></div>
+      </form>
+
+      {(['admin', 'manager'] as const).map((role) => {
+        const list = (members ?? []).filter((m: any) => m.role === role && (m.active || role === 'manager'));
+        return (
+          <section style="margin-bottom:1.5rem">
+            <h2 class="rise">{role === 'admin' ? '🏢 Admin' : '🛏️ Shelter managers'} <span class="pill">{list.filter((m: any) => m.active).length}</span></h2>
+            <p class="muted small rise" style="margin-top:-.4rem">{role === 'admin' ? 'Runs the organization. There is always exactly one.' : 'Each one runs one shelter and is the only person who can change its beds.'}</p>
+            {list.length === 0 && <div class="card muted">No {role}s yet. Use the invite form above.</div>}
+            <div class="grid cols-2">
+              {list.map((m: any, i: number) => {
+                const mine = (asg ?? []).filter((a: any) => a.membership_id === m.id);
+                const ini = (m.display_name || m.invite_email).split(/[\s@.]/).filter(Boolean).slice(0, 2).map((x: string) => x[0].toUpperCase()).join('');
+                const isMe = m.user_id === user.id;
+                return (
+                  <div class="card rise" style={`--i:${i};${m.active ? '' : 'opacity:.6'}`}>
+                    <div class="row">
+                      <div class="avatar">{ini}</div>
+                      <div class="grow"><strong>{m.display_name ?? m.invite_email}{isMe && ' (you)'}</strong><div class="muted small">{m.invite_email}</div></div>
+                      {!m.active ? <span class="pill bad">No access</span> : !m.user_id
+                        ? <span class="pill warn" title="They have not signed in with this email yet">🕓 Waiting for sign-up</span>
+                        : <span class="pill ok">● Active</span>}
+                    </div>
+                    {role === 'manager' && m.active && (
+                      <div style="margin-top:.9rem">
+                        <div class="small" style="font-weight:800;margin-bottom:.35rem">Shelter they run</div>
+                        <div class="row" style="gap:.4rem">
+                          {mine.map((a: any) => <form method="post" data-confirm={`Unassign ${nameOf(a.shelter_id)}? They will no longer be able to update it.`}><input type="hidden" name="action" value="assign" /><input type="hidden" name="member" value={m.id} /><input type="hidden" name="shelter" value={a.shelter_id} /><input type="hidden" name="on" value="0" />
+                            <button class="pill ok" type="submit" style="border:0;cursor:pointer" title="Unassign this shelter">🏠 {nameOf(a.shelter_id)} ✕</button></form>)}
+                          {mine.length === 0 && <span class="pill warn">No shelter yet: they can't update anything</span>}
+                        </div>
+                        {(shelters ?? []).some((x: any) => x.approval !== 'removed' && !mine.some((a: any) => a.shelter_id === x.id)) && (
+                          <form method="post" class="row" style="margin-top:.5rem" data-confirm={`Give ${m.display_name ?? m.invite_email} this shelter? They leave their current one, and its present manager is replaced.`}><input type="hidden" name="action" value="assign" /><input type="hidden" name="member" value={m.id} />
+                            <select class="grow" name="shelter" aria-label={`Shelter for ${m.display_name ?? m.invite_email}`}>{(shelters ?? []).filter((x: any) => x.approval !== 'removed' && !mine.some((a: any) => a.shelter_id === x.id)).map((x: any) => <option value={x.id}>{x.name}{managersOf(x.id)[0] ? ` (now ${managersOf(x.id)[0].display_name || managersOf(x.id)[0].invite_email})` : ' (no manager)'}</option>)}</select>
+                            <button class="btn ghost sm" type="submit">🔁 {mine.length ? 'Move here' : 'Give shelter'}</button></form>
+                        )}
+                      </div>
+                    )}
+                    {role === 'admin' ? (
+                      (members ?? []).some((x: any) => x.role === 'manager' && x.active && x.user_id) && <form method="post" class="row" style="margin-top:.9rem" data-confirm="Hand over the admin role? You lose access to this organization straight away." data-confirm-type="HAND OVER"><input type="hidden" name="action" value="handover" />
+                        <select class="grow" name="member" required aria-label="New admin"><option value="">Hand over the admin role to…</option>{(members ?? []).filter((x: any) => x.role === 'manager' && x.active && x.user_id).map((x: any) => <option value={x.id}>{x.display_name || x.invite_email}</option>)}</select>
+                        <button class="btn ghost sm" type="submit">👑 Hand over</button></form>
+                    ) : <div class="row" style="margin-top:.9rem">
+                      <form method="post" data-confirm={m.active ? `Remove access for ${m.display_name ?? m.invite_email}? They will be signed out of this organization immediately.` : undefined}>
+                        <input type="hidden" name="action" value="active" /><input type="hidden" name="member" value={m.id} /><input type="hidden" name="active" value={m.active ? '0' : '1'} />
+                        {m.active
+                          ? <button class="btn ghost sm" type="submit" title="They lose access immediately">🚫 Remove access</button>
+                          : <button class="btn teal sm" type="submit">↩️ Give access back</button>}</form>
+                      {!m.active && (
+                        <form method="post" data-confirm={`Delete ${m.display_name ?? m.invite_email} permanently? Their invitation and shelter assignments will be erased.`} data-confirm-type="DELETE">
+                          <input type="hidden" name="action" value="delete" /><input type="hidden" name="member" value={m.id} />
+                          <button class="btn danger sm" type="submit">🗑️ Delete permanently</button></form>
+                      )}
+                    </div>}
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        );
+      })}
+    </>
+  )}
+
+  {tab === 'reports' && (<>
+    <nav class="tabs" aria-label="Reports">
+      {([['todo', '📥 To do'], ['waiting', '⏳ Waiting for manager'], ['done', '✅ Done']] as const).map(([k, l]) => (
+        <a href={`?tab=reports&show=${k}`} aria-current={show === k ? 'page' : undefined}>{l} <span class={k === 'todo' && lists.todo.length ? 'badge' : 'badge quiet'}>{lists[k].length}</span></a>
+      ))}
+    </nav>
+    {lists[show].length === 0 && (
+      <div class="card empty rise"><div class="big">{show === 'todo' ? '🎉' : '🗂️'}</div>
+        <h2>{show === 'todo' ? 'Nothing to do' : show === 'waiting' ? 'Not waiting for anyone' : 'No closed reports yet'}</h2>
+        <p class="muted">{show === 'todo' ? (lists.waiting.length ? `Managers are checking ${lists.waiting.length}. They come back here when answered.` : 'New reports from visitors show up here.')
+          : show === 'waiting' ? 'When you ask a manager to check a report, it waits here for the answer.' : 'Reports you close are kept here. You can reopen them.'}</p></div>
+    )}
+    <div class="grid cols-2">
+      {lists[show].map((r: any, i: number) => (
+        <ReportCard r={r} i={Math.min(i, 5)} orgId={id} shelter={(shelters ?? []).find((s: any) => s.id === r.shelter_id)}
+          status={(statuses ?? []).find((s: any) => s.shelter_id === r.shelter_id)} beds={(avail ?? []).filter((a: any) => a.shelter_id === r.shelter_id)}
+          manager={managersOf(r.shelter_id)[0]} />
+      ))}
+    </div>
+  </>)}
+
+  {tab === 'activity' && (<>
+    <form method="get" class="row" style="margin-bottom:1rem">
+      <input type="hidden" name="tab" value="activity" />
+      <label for="who" style="font-weight:800">Show</label>
+      <select id="who" name="who" style="width:auto;max-width:100%">
+        <option value="">Everyone</option>
+        <option value={user.id} selected={who === user.id}>Only me</option>
+        {(members ?? []).filter((m: any) => m.user_id && m.user_id !== user.id).map((m: any) => <option value={m.user_id} selected={who === m.user_id}>{m.display_name || m.invite_email}</option>)}
+      </select>
+      <button class="btn sm" type="submit">Show</button>
+    </form>
+    <ActivityList rows={log ?? []} skip={skip} who empty={who ? 'This person has not done anything here yet.' : 'No activity yet.'} />
+  </>)}
+
+  {tab === 'profile' && org && (
+    <form method="post" class="card rise" style="max-width:48rem"><input type="hidden" name="action" value="profile" />
+      <p><strong>{org.legal_name}</strong> <span class="pill">{org.org_type}</span> <span class="pill ok">{org.status}</span></p>
+      <div class="grid cols-2" style="gap:0 1rem">
+        {[['website', 'Website'], ['hq_address', 'Headquarters address'], ['service_area', 'Service area'], ['public_phone', 'Public phone'], ['public_email', 'Public email'], ['main_contact', 'Main contact'], ['backup_contact', 'Backup contact']].map(([k, l]) => (
+          <label class="f">{l}<input type="text" name={k} value={org[k] ?? ''} maxlength="300" /></label>
+        ))}
+      </div>
+      <button class="btn" type="submit" style="margin-top:1rem">💾 Save profile</button>
+    </form>
+  )}
+</Staff>

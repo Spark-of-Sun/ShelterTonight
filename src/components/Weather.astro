@@ -1,0 +1,17 @@
+---
+// A live National Weather Service alert, in plain words. Shows nothing when there is no alert.
+import { dict } from '../lib/i18n';
+import type { Alert } from '../lib/hazards';
+interface Props { alert: Alert | null }
+const { alert: a } = Astro.props;
+const t = dict(Astro.locals.lang);
+// "2027-01-10T04:00:00-08:00" already carries the alert's local time, so read it as written.
+const until = a?.ends && new Date(`${a.ends.slice(0, 16)}Z`).toLocaleString(Astro.locals.lang === 'es' ? 'es-US' : 'en-US', { timeZone: 'UTC', weekday: 'short', hour: 'numeric', minute: '2-digit' }).replace(':00', '');
+---
+{a && (
+  <div class="wx" role="status">
+    <p><strong>{a.icon} {t[`wx${a.kind}`]}{until && ` ${t.wxUntil} ${until}`}</strong></p>
+    <p>{t[`wx${a.kind}Tip`]}</p>
+    <p class="src">{t.wxFrom}: <span lang="en">{a.event}</span></p>
+  </div>
+)}

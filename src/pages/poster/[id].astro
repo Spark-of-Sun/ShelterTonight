@@ -1,0 +1,33 @@
+---
+// Printable door poster: short address, QR code (shelter's short name only) and emergency numbers.
+import QRCode from 'qrcode';
+import { anon } from '../../lib/backend';
+import { isShelterRef, shelterPath } from '../../lib/util';
+const { id } = Astro.params;
+if (!isShelterRef(id)) return Astro.redirect('/');
+const { data: d } = await anon().rpc('shelter_public', { p_id: id });
+if (!d) return new Response('Not found', { status: 404 });
+const link = `${Astro.url.origin}${shelterPath(d.shelter)}`;
+const svg = await QRCode.toString(`${link}?near`, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
+---
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Poster · {d.shelter.name}</title>
+<style>
+body{font:20px/1.4 system-ui,sans-serif;margin:0;color:#000}
+.p{max-width:44rem;margin:0 auto;padding:1.5rem;text-align:center}
+h1{font-size:2.4rem;margin:.2rem 0} .q{width:60%;max-width:20rem;margin:1rem auto} .q svg{width:100%;height:auto}
+.u{font-size:1.6rem;font-weight:800;word-break:break-all} .e{display:flex;justify-content:center;gap:1.5rem;flex-wrap:wrap;font-size:1.3rem;font-weight:700;border-top:4px solid #000;padding-top:1rem;margin-top:1rem}
+.np{margin:1rem} @media print{.np{display:none}}
+</style></head>
+<body><div class="p">
+  <p class="np"><button onclick="print()">🖨️ Print</button></p>
+  {d.org.is_demo && <p style="border:4px solid #000;padding:.4rem;font-weight:800">SAMPLE. This shelter is made up. Do not hang this poster.</p>}
+  <p style="font-size:1.2rem;margin:0">{d.shelter.name}</p>
+  <h1>Full? Need a bed tonight?</h1>
+  <p style="font-size:1.4rem;margin:0">¿Lleno? ¿Necesita una cama esta noche?</p>
+  <div class="q" set:html={svg} />
+  <p>Scan for nearby shelters with free beds · Escanee para ver refugios cercanos</p>
+  <p class="u">{link.replace(/^https?:\/\//, '')}</p>
+  <div class="e"><span>🚨 911</span><span>🧠 988</span><span>☎️ 211</span><span>🛡️ 1-800-799-7233</span></div>
+</div></body></html>

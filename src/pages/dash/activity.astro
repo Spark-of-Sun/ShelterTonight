@@ -1,0 +1,12 @@
+---
+// What this account has done. The database returns only the signed-in person's own actions.
+import Staff from '../../layouts/Staff.astro';
+import ActivityList from '../../components/ActivityList.astro';
+const { db } = Astro.locals as any;
+const skip = Math.max(0, Math.trunc(Number(Astro.url.searchParams.get('skip')) || 0));
+const { data, error } = await db.rpc('activity', { p_skip: skip });
+---
+<Staff title="My activity" eyebrow="🧾 Activity" subtitle="Everything you have done with this account, newest first."
+  flash={error ? { kind: 'bad', text: 'The activity could not be loaded. Reload the page.' } : null}>
+  <ActivityList rows={data ?? []} skip={skip} empty="Nothing yet. What you do here is listed on this page." />
+</Staff>

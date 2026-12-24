@@ -1,0 +1,90 @@
+---
+// Staff messages. Who you can write to is decided in the database (message_contacts):
+// managers -> their org admins; admins -> their team and developers; developers -> org admins.
+import Staff from '../../layouts/Staff.astro';
+const { db } = Astro.locals as any;
+const to = Astro.url.searchParams.get('to') ?? '';
+const compose = Astro.url.searchParams.has('new');
+const TZ = 'America/Los_Angeles';
+const roleLabel: Record<string, string> = { admin: 'Org admin', manager: 'Shelter manager', developer: 'ShelterTonight developer' };
+
+let flash: { kind: 'ok' | 'warn' | 'bad'; text: string } | null = null;
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  const dest = String(fd.get('to') ?? '');
+  const r = await db.rpc('send_message', { p_to: dest, p_body: String(fd.get('body') ?? '') });
+  if (!r.error && r.data?.result === 'ok') return Astro.redirect(`/dash/messages?to=${encodeURIComponent(dest)}&sent=1`, 303);
+  flash = { kind: 'bad', text: r.data?.result === 'empty' ? 'Write a message first.' : r.data?.result === 'limited' ? 'Too many messages this hour. Try again later.' : 'You cannot message this person.' };
+}
+if (to) await db.rpc('mark_messages_read', { p_from: to });
+
+const [{ data: contacts }, { data: msgs }] = await Promise.all([db.rpc('message_contacts'), db.rpc('my_messages')]);
+const people = new Map<string, any>();
+for (const c of contacts ?? []) {
+  const p = people.get(c.user_id) ?? { id: c.user_id, name: c.name, email: c.email, tags: [] as string[], canWrite: true };
+  p.tags.push(c.org_name ? `${roleLabel[c.role]} · ${c.org_name}` : roleLabel[c.role]);
+  people.set(c.user_id, p);
+}
+// Conversations, newest first. People you can no longer write to still show, read-only.
+const convos: any[] = [];
+for (const m of msgs ?? []) {
+  let c = convos.find((x) => x.id === m.other_id);
+  if (!c) convos.push(c = { id: m.other_id, name: m.other_name, last: m, unread: 0 });
+  if (!m.mine && !m.read_at) c.unread++;
+}
+const thread = (msgs ?? []).filter((m: any) => m.other_id === to).reverse();
+const other = people.get(to) ?? (thread[0] && { id: to, name: thread[0].other_name, email: thread[0].other_email, tags: [], canWrite: false });
+const when = (d: string) => new Date(d).toLocaleString('en-US', { timeZone: TZ, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+const ini = (s: string) => s.split(/[\s@.]/).filter(Boolean).slice(0, 2).map((x) => x[0].toUpperCase()).join('');
+const sorted = [...people.values()].sort((a, b) => a.tags[0].localeCompare(b.tags[0]) || a.name.localeCompare(b.name));
+if (!flash && Astro.url.searchParams.has('sent')) flash = { kind: 'ok', text: 'Message sent.' };
+---
+<Staff title="Messages" eyebrow="✉️ Messages" subtitle="Talk with the people you work with." flash={flash}
+  help="Shelter managers can write to their organization's admin. Admins can write to their managers and to ShelterTonight developers. Developers can write to organization admins.">
+  <div class="msg-shell">
+    <div class="card rise">
+      <a class="btn" style="width:100%;justify-content:center" href="/dash/messages?new">✏️ Send a message</a>
+      <h3 style="margin:1rem 0 .3rem">Conversations</h3>
+      {convos.length === 0 && <p class="muted small">No messages yet.</p>}
+      <nav class="msg-list">
+        {convos.map((c) => (
+          <a href={`/dash/messages?to=${encodeURIComponent(c.id)}`} aria-current={c.id === to ? 'page' : undefined}>
+            <span class="avatar">{ini(c.name)}</span>
+            <span class="who"><strong>{c.name}</strong><small>{c.last.mine ? 'You: ' : ''}{c.last.body}</small></span>
+            {c.unread > 0 && <span class="badge">{c.unread}</span>}
+          </a>
+        ))}
+      </nav>
+    </div>
+
+    <div class="card rise" style="--i:1">
+      {other && !compose ? (<>
+        <div class="row" style="margin-bottom:.6rem"><span class="avatar">{ini(other.name)}</span>
+          <div class="grow"><strong>{other.name}</strong><div class="muted small">{other.tags.join(' · ') || other.email}</div></div></div>
+        <div class="thread" id="thread">
+          {thread.length === 0 && <p class="muted">No messages yet. Say hello.</p>}
+          {thread.map((m: any) => <div class={m.mine ? 'bubble me' : 'bubble'}>{m.body}<small>{when(m.sent_at)}{m.mine && (m.read_at ? ' · Read' : ' · Sent')}</small></div>)}
+        </div>
+        {other.canWrite ? (
+          <form method="post" style="margin-top:.8rem"><input type="hidden" name="to" value={other.id} />
+            <label class="f">Message<textarea name="body" rows="3" maxlength="2000" required></textarea></label>
+            <button class="btn" type="submit">Send ✉️</button>
+          </form>
+        ) : <p class="muted small">You can no longer message this person.</p>}
+        <script is:inline>{`var t=document.getElementById('thread');if(t)t.scrollTop=t.scrollHeight;`}</script>
+      </>) : (<>
+        <h2>✏️ Send a message</h2>
+        {sorted.length === 0 ? <p class="muted">There is nobody you can message yet. Join or create an organization first.</p> : (
+          <form method="post">
+            <label class="f">To<select name="to" required>
+              <option value="">Choose a person</option>
+              {sorted.map((p) => <option value={p.id} selected={p.id === to}>{p.name} ({p.tags.join(', ')})</option>)}
+            </select></label>
+            <label class="f">Message<textarea name="body" rows="5" maxlength="2000" required></textarea></label>
+            <button class="btn" type="submit">Send ✉️</button>
+          </form>
+        )}
+      </>)}
+    </div>
+  </div>
+</Staff>

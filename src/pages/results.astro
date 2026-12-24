@@ -1,0 +1,170 @@
+---
+import Base from '../layouts/Base.astro';
+import ShelterCard from '../components/ShelterCard.astro';
+import { dict } from '../lib/i18n';
+import { anon } from '../lib/backend';
+import Weather from '../components/Weather.astro';
+import { geocode, gridArea, isGroup, isShelterRef, shelterPath, freshness } from '../lib/util';
+import { searchTonight, clockAt, knownFull, needsGroup, possible, tryInstead } from '../lib/tonight';
+import { hazardNear } from '../lib/weather';
+
+const t = dict(Astro.locals.lang);
+const { demo } = Astro.locals;
+// Location arrives in the POST body (from "Use my location"), so it never sits in the address bar or logs.
+const p = new URLSearchParams(Astro.url.search);
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  for (const [k, v] of fd) if (typeof v === 'string') p.set(k, v);
+}
+const g = p.get('g');
+if (!isGroup(g)) return Astro.redirect('/');
+const flag = (k: string) => p.get(k) === '1';
+const filters = { open: flag('open'), noid: flag('noid'), pets: flag('pets'), wheel: flag('wheel'), youth: flag('youth'), vet: flag('vet') };
+const view = p.get('view') === 'map' ? 'map' : 'list';
+
+let point: { lat: number; lng: number; label: string; area: string } | null = null;
+let notListed = false;
+let backendDown = false;
+try {
+  const lat = Number(p.get('lat')), lng = Number(p.get('lng'));
+  const from = p.get('from');
+  if (p.get('lat') && Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
+    point = { lat: Math.round(lat * 100) / 100, lng: Math.round(lng * 100) / 100, label: '📍', area: gridArea(lat, lng) };
+  } else if (isShelterRef(from)) {
+    const { data, error } = await anon().rpc('shelter_point', { p_id: from });
+    if (error) throw new Error('unavailable');
+    if (data?.[0]) { point = { lat: data[0].lat, lng: data[0].lng, label: '', area: gridArea(data[0].lat, data[0].lng) }; notListed = !data[0].listed; }
+  } else if (p.get('q')) {
+    point = await geocode(p.get('q')!);
+  }
+} catch { backendDown = true; }
+if (!point && !backendDown) return Astro.redirect(`/?err=zip&g=${g}`);
+
+let rows: any[] = [];
+let alert = null;
+if (point && !backendDown) {
+  const [found, wx] = await Promise.all([searchTonight(point, g, filters, demo).catch(() => null), hazardNear(point.lat, point.lng)]);
+  alert = wx;
+  if (found) rows = found; else backendDown = true;
+}
+// Someone who scanned a shelter's door poster is standing at that door, so that one does not count as a place to go.
+const nonePossible = rows.length > 0 && !rows.some((s) => s.id !== p.get('from') && possible(s, filters));
+const nextOpen = nonePossible ? rows.filter((s) => s.status === 'open' && !knownFull(s) && !needsGroup(s, filters) && s.opens_in > 0).sort((a, b) => a.opens_in - b.opens_in)[0] : null;
+const moreYouth = rows.some((s) => s.for_youth && needsGroup(s, filters) && possible(s, { youth: true, vet: true }));
+const moreVets = rows.some((s) => s.for_veterans && needsGroup(s, filters) && possible(s, { youth: true, vet: true }));
+const far = rows.length > 0 && rows[0].distance_mi > 25;
+const filterText = Object.entries(filters).filter(([, v]) => v).map(([k]) => k).join(',');
+if (!demo && point && !backendDown && (rows.length === 0 || nonePossible)) {
+  try { await anon().rpc('log_search_gap', { p_area: point.area, p_grp: g, p_filters: filterText || null }); } catch { /* gap logging is best effort */ }
+}
+const method = p.get('lat') ? 'post' : 'get';
+const groupName = t[g];
+const place = point?.label && point.label !== '📍' ? point.label : '';
+const pins = rows.map((s) => ({ u: shelterPath(s), n: s.name, la: s.lat, lo: s.lng, f: freshness(s.updated_at) === 'hidden' ? null : s.free_count, ph: s.phone }));
+---
+<Base title={`${groupName} · ${t.results}`}>
+  {view === 'map' && <Fragment slot="head"><meta name="robots" content="noindex" /></Fragment>}
+  <h1>🛏️ {groupName}: {place || p.get('lat') ? `${t.results} ${place || '📍'}` : t.nearBeds}</h1>
+  <p><a href={`/?g=${g}`}>↩️ {t.changePlace}</a></p>
+  {notListed && <p class="notice warn">ℹ️ {t.notListed}</p>}
+  {backendDown && (
+    <div class="notice bad" role="alert"><p>⚠️ {t.backendDown}</p><p><a href="/offline.html">📞 {t.offline}</a></p></div>
+  )}
+
+  <Weather alert={alert} />
+
+  <form method={method} action="/results">
+    <input type="hidden" name="g" value={g} />
+    {['q', 'lat', 'lng', 'from', 'mode'].map((k) => p.get(k) && <input type="hidden" name={k} value={p.get(k)!} />)}
+    <details open={!!filterText}>
+      <summary style="min-height:44px;display:flex;align-items:center;font-weight:700;cursor:pointer">⚙️ {t.filters}{filterText && ` (${filterText.split(',').length})`}</summary>
+      <div class="chips" style="margin:.5rem 0">
+        <label><input type="checkbox" name="open" value="1" checked={filters.open} /> 🟢 {t.openNow}</label>
+        <label><input type="checkbox" name="noid" value="1" checked={filters.noid} /> 🪪 {t.noId}</label>
+        <label><input type="checkbox" name="pets" value="1" checked={filters.pets} /> 🐕 {t.pets}</label>
+        <label><input type="checkbox" name="wheel" value="1" checked={filters.wheel} /> ♿ {t.wheelchair}</label>
+        <label><input type="checkbox" name="youth" value="1" checked={filters.youth} /> 🧑 {t.youth}</label>
+        <label><input type="checkbox" name="vet" value="1" checked={filters.vet} /> 🎖️ {t.veterans}</label>
+      </div>
+      <button type="submit" name="view" value={view} class="alt small">{t.apply}</button>
+    </details>
+  </form>
+
+  {filters.youth && <p class="notice">🧑 {t.youthLine}: <a href="tel:18007862929"><strong>1-800-786-2929</strong></a></p>}
+  {filters.vet && <p class="notice">🎖️ {t.vetLine}: <a href="tel:18774243838"><strong>1-877-424-3838</strong></a></p>}
+
+  {point && !backendDown && rows.length === 0 && (
+    <div class="notice bad" role="status">
+      <p><strong>{t.none}</strong></p>
+      <p>{t.noneHelp}</p>
+      <a class="btn" href="tel:211">📞 211</a>
+    </div>
+  )}
+  {nonePossible && (
+    <div class="notice bad" role="status"><p><strong>{t.noneTonight}</strong></p><p>{t.noneHelp}</p>
+      {nextOpen && <p>{t.nextCheckin}: {nextOpen.name}, {clockAt(nextOpen.opens_at, nextOpen.timezone, Astro.locals.lang)}</p>}
+      <a class="btn" href="tel:211">📞 211</a></div>
+  )}
+  {far && <p class="notice warn">📏 {t.far} <a href="tel:211">📞 211</a></p>}
+
+  {(moreYouth || moreVets) && (
+    <form method={method} action="/results" class="notice">
+      <input type="hidden" name="g" value={g} />
+      {['q', 'lat', 'lng', 'from', 'mode'].map((k) => p.get(k) && <input type="hidden" name={k} value={p.get(k)!} />)}
+      {filterText && filterText.split(',').map((k) => <input type="hidden" name={k} value="1" />)}
+      <p style="margin:0 0 .5rem">{t.morePlaces}</p>
+      {moreYouth && <button class="alt small" type="submit" name="youth" value="1">🧑 {t.youth}</button>}{' '}
+      {moreVets && <button class="alt small" type="submit" name="vet" value="1">🎖️ {t.veterans}</button>}
+    </form>
+  )}
+
+  {rows.length > 0 && <form method={method} action="/results">
+    <input type="hidden" name="g" value={g} />
+    {['q', 'lat', 'lng', 'from', 'mode'].map((k) => p.get(k) && <input type="hidden" name={k} value={p.get(k)!} />)}
+    {filterText && filterText.split(',').map((k) => <input type="hidden" name={k} value="1" />)}
+    <div class="tabs">
+      <button type="submit" name="view" value="list" class={view === 'list' ? '' : 'alt'} aria-pressed={view === 'list'}>📋 {t.list}</button>
+      <button type="submit" name="view" value="map" class={view === 'map' ? '' : 'alt'} aria-pressed={view === 'map'}>🗺️ {t.map}</button>
+    </div>
+  </form>}
+
+  {view === 'map' && rows.length > 0 && (
+    <>
+      <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+      <div id="map" style="height:60vh;min-height:320px;border-radius:12px;border:1px solid var(--line);background:#e8edf0" role="region" aria-label={t.map}>
+        <p style="padding:1rem">{t.mapLoading}</p>
+      </div>
+      <script is:inline define:vars={{ pins, center: [point!.lat, point!.lng], fail: t.mapFail, freeW: t.free, callW: t.call, detailsW: t.details, g }}>
+        (function () {
+          var box = document.getElementById('map');
+          function failed() { box.outerHTML = '<p class="notice warn" role="alert">' + fail + '</p>'; }
+          var s = document.createElement('script');
+          s.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+          s.integrity = 'sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo='; s.crossOrigin = '';
+          s.onerror = failed;
+          s.onload = function () {
+            try {
+              box.innerHTML = '';
+              var m = L.map(box).setView(center, 12);
+              L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, referrerPolicy: 'strict-origin-when-cross-origin', attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' }).addTo(m);
+              var b = [center];
+              pins.forEach(function (p) {
+                var e = function (x) { return String(x).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+                var html = '<strong>' + e(p.n) + '</strong><br>' + (p.f == null ? '' : p.f + ' ' + freeW + '<br>') +
+                  (p.ph ? '<a href="tel:' + e(p.ph.replace(/[^\d+]/g, '')) + '">📞 ' + callW + '</a> · ' : '') +
+                  '<a href="' + e(p.u) + '?g=' + g + '">' + detailsW + '</a>';
+                L.marker([p.la, p.lo]).addTo(m).bindPopup(html); b.push([p.la, p.lo]);
+              });
+              m.fitBounds(b, { padding: [30, 30], maxZoom: 14 });
+            } catch (x) { failed(); }
+          };
+          document.head.appendChild(s);
+        })();
+      </script>
+    </>
+  )}
+
+  {rows.map((s) => <ShelterCard s={s} group={g} alts={tryInstead(s, rows, filters)} />)}
+
+  {rows.length > 0 && <p class="muted">📏 {t.straightNote} {t.noHold}</p>}
+</Base>

@@ -1,0 +1,14 @@
+---
+interface Props { title: string; text: string }
+const { title, text } = Astro.props;
+---
+<section class="hero">
+        <a class="logo rise" href="/" style="color:inherit;margin-bottom:2rem"><span class="mark" style="background:rgba(255,255,255,.25);box-shadow:none">🛏️</span><span>ShelterTonight</span></a>
+  <h1 class="rise" style="--i:1">{title}</h1>
+  <p class="rise" style="--i:2">{text}</p>
+  <div class="rise" style="--i:3">
+    <div class="feature"><span>⚡</span>Update a bed count in seconds</div>
+    <div class="feature"><span>⏱️</span>Visitors see how fresh every count is</div>
+    <div class="feature"><span>🔒</span>Each organization's data stays private</div>
+  </div>
+</section>

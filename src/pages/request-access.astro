@@ -1,0 +1,40 @@
+---
+// The public door for shelter staff: who gets in, how, and which email address belongs to which role.
+import Staff from '../layouts/Staff.astro';
+import AuthHero from '../components/AuthHero.astro';
+import { ACCESS } from '../lib/roles';
+const steps = [
+  ['Create your account', 'Use your own work email and confirm it from the message we send.'],
+  ['Tell us about your organization', 'Legal name, public phone, website and, for nonprofits, the tax ID (EIN).'],
+  ['We check it is real', 'We look at the website and tax record, and call the public phone number.'],
+  ['Sign in as the admin', 'Same email, same password. Add your shelters, then invite one manager for each.'],
+];
+---
+<Staff title="Request access" bare>
+  <div class="auth">
+    <AuthHero title="Request access" text="List your organization's shelters on ShelterTonight. It is free. People looking for a bed never need an account." />
+    <main class="door">
+      <section class="card">
+        <h2>First time here? Start as the organization admin</h2>
+        <p>Every organization has one admin. The person who sends the request becomes that admin once we approve it.</p>
+        <ol class="steps">{steps.map(([h, p]) => <li><strong>{h}</strong><span>{p}</span></li>)}</ol>
+        <div class="row">
+          <a class="btn" href="/signup?for=organization">Request access for an organization</a>
+          <a class="btn ghost" href="/login?next=/dash/apply">I already have an account</a>
+        </div>
+        <p class="muted small" style="margin-bottom:0">Already sent a request? <a href="/login">Sign in</a> to see its status.</p>
+      </section>
+
+      <h2>Which email do I use?</h2>
+      <p>Your email address decides what you see after you sign in. There is one sign-in page for everyone.</p>
+      <div class="grid cols-3">
+        {ACCESS.map((r) => <section class="card">
+          <h3>{r.name}</h3>
+          <dl><dt>Works on</dt><dd>{r.scope}</dd><dt>Email to use</dt><dd>{r.email}</dd><dt>How you get in</dt><dd>{r.how}</dd></dl>
+          {r.href && <a class="btn ghost" href={r.href}>{r.action}</a>}
+        </section>)}
+      </div>
+      <p class="muted">Use an address only you can open, not a shared inbox. Every change is recorded under the person who made it.</p>
+    </main>
+  </div>
+</Staff>

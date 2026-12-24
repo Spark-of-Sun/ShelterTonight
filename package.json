@@ -1,0 +1,37 @@
+{
+  "name": "sheltertonight",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "ShelterTonight: find a nearby shelter bed tonight, even on an old phone.",
+  "scripts": {
+    "dev": "node --env-file-if-exists=.env node_modules/astro/bin/astro.mjs dev --port 4321",
+    "build": "astro build",
+    "preview": "astro preview",
+    "test": "node --test \"tests/*.test.ts\"",
+    "check:size": "node scripts/check-size.mjs",
+    "check:rls": "node --env-file-if-exists=.env scripts/check-rls.mjs"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "dependencies": {
+    "@astrojs/react": "^7.1.11",
+    "@aws-amplifygen3/adapter-astro": "^1.0.2",
+    "@aws-amplifygen3/auth-js": "^1.0.0",
+    "@aws-amplifygen3/backend-client-js": "^1.0.0",
+    "@aws-amplifygen3/db-js": "^1.0.0",
+    "@aws-amplifygen3/postgrest-js": "^1.0.0",
+    "@fontsource-variable/nunito": "^5.3.1",
+    "astro": "^7.5.3",
+    "motion": "^15.0.3",
+    "qrcode": "^1.5.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "recharts": "^3.11.3"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0"
+  }
+}

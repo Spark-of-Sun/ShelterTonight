@@ -1,0 +1,81 @@
+---
+// One wrong-information report on the admin's Reports page: what visitors said, what the listing says, what to do.
+import { SAYS, says, step, noAnswer, OUTCOME, ANSWER } from '../lib/reports';
+import { ageText } from '../lib/util';
+import { dict } from '../lib/i18n';
+const { r, shelter, status, beds, manager, orgId, i = 0 } = Astro.props as any;
+const t = dict('en');
+const at = step(r);
+const ago = (d: string) => { const h = (Date.now() - new Date(d).getTime()) / 36e5; return h < 48 ? ageText(d, t) : `${Math.round(h / 24)} days ago`; };
+const mgr = manager?.display_name || manager?.invite_email;
+const first = manager?.display_name?.split(' ')[0] || 'the manager';
+const idRule: Record<string, string> = { none: 'No ID needed', id: 'ID needed', referral: 'Referral needed', id_or_referral: 'ID or referral needed' };
+const rules = [idRule[shelter.id_policy], shelter.gender_policy, shelter.age_limits, shelter.curfew && `Curfew: ${shelter.curfew}`, shelter.main_rules].filter(Boolean);
+// Only the front desk knows about beds and check-in. The admin can correct the address and rules directly.
+const desk = r.reason === 'full' || r.reason === 'closed';
+const canCheck = !r.answered_at && (at === 'todo' || !desk || manager?.user_id);
+const Group: Record<string, string> = { men: 'Men', women: 'Women', families: 'Families' };
+const show = (k: string) => r.reason === k || r.reason === 'other';
+const updated = (r.reason === 'full' ? beds.map((b: any) => b.updated_at) : r.reason === 'closed' ? [status?.updated_at] : []).filter(Boolean).sort().pop();
+---
+<article class="card rise report" style={`--i:${i}`} id={`r${r.id}`}>
+  <div class="row" style="align-items:flex-start;flex-wrap:nowrap">
+    <span class="report-ico" aria-hidden="true">{SAYS[r.reason]?.[0] ?? '💬'}</span>
+    <div class="grow" style="flex-basis:0">
+      <h2 style="margin:0">{shelter.name}</h2>
+      <div><strong>{says(r)}</strong> <span class="muted small">· {ago(r.last_at)}</span></div>
+    </div>
+    {at === 'done' && <span class={`pill ${r.outcome === 'unclear' ? 'warn' : 'ok'}`}>{OUTCOME[r.outcome] ?? 'Closed'}</span>}
+  </div>
+
+  <dl class="compare">
+    <div><dt>Visitor’s note</dt><dd>{r.note ? `“${r.note}”` : <span class="muted">No note left</span>}</dd></div>
+    <div><dt>Your listing says now</dt><dd>
+      {show('full') && beds.map((b: any) => <div>{Group[b.grp] ?? b.grp}: <strong>{b.free_count} of {b.capacity} free</strong></div>)}
+      {show('full') && beds.length === 0 && <div class="muted">No beds set</div>}
+      {show('closed') && <div>Check-in: <strong>{status?.status === 'closed' ? 'closed' : 'open'}</strong></div>}
+      {show('wrong_address') && <div>{shelter.address}</div>}
+      {r.reason === 'wrong_rules' && (rules.length ? rules.map((x) => <div>{x}</div>) : <div class="muted">No rules written</div>)}
+      {updated && at !== 'done' && <div class="muted small">Updated {ago(updated)}{updated > r.last_at && ', after this report'}</div>}
+    </dd></div>
+  </dl>
+
+  {r.answered_at && <p class="report-say ok"><strong>{r.answered_by}:</strong> {ANSWER[r.answer]}{r.answer_note && ` “${r.answer_note}”`} <span class="small">· {ago(r.answered_at)}</span></p>}
+  {r.answered_at && at !== 'done' && r.last_at > r.answered_at && <p class="report-say warn">Another visitor reported this after {r.answered_by} answered.</p>}
+  {at === 'waiting' && <p class="report-say">⏳ You asked {mgr ?? 'the manager'} {ago(r.asked_at)}. If there is no answer in 2 hours, this goes back to To do.</p>}
+  {noAnswer(r) && <p class="report-say warn">No answer from {mgr ?? 'the manager'} yet. Asked {ago(r.asked_at)}.{shelter.phone && <> Call the front desk: <a href={`tel:${shelter.phone.replace(/[^\d+]/g, '')}`}>{shelter.phone}</a></>}</p>}
+
+  {at === 'done' ? (
+    <div class="row">
+      <span class="grow muted small">Closed by {r.resolved_by ?? 'staff'} {ago(r.resolved_at)}{r.resolution && ` · “${r.resolution}”`}</span>
+      <form method="post"><input type="hidden" name="action" value="reopen" /><input type="hidden" name="report" value={r.id} /><button class="btn sm ghost" type="submit">↩ Reopen</button></form>
+    </div>
+  ) : (
+    <>
+      {canCheck && (
+        <div class="report-step">
+          <h3>1. Check it</h3>
+          <div class="row">
+            {!desk && <a class="btn sm" href={`/dash/location?id=${shelter.id}`}>✏️ Edit the listing</a>}
+            {at === 'todo' && (manager
+              ? <form method="post"><input type="hidden" name="action" value="ask" /><input type="hidden" name="report" value={r.id} />
+                  <button class={`btn sm ${desk ? '' : 'ghost'}`} type="submit">🙋 {r.asked_at ? `Ask ${first} again` : `Ask ${first} to check`}</button></form>
+              : <a class="btn sm ghost" href={`/dash/org/${orgId}?tab=team`}>👤 No manager. Choose one</a>)}
+            {manager?.user_id && <a class="btn sm ghost" href={`/dash/messages?to=${manager.user_id}`}>✉️ Message</a>}
+          </div>
+          {at === 'todo' && manager && !manager.user_id && <p class="muted small" style="margin:.4rem 0 0">{mgr} has not signed in yet and will see the question at the first sign-in.</p>}
+        </div>
+      )}
+      <form method="post" class="report-step">
+        <input type="hidden" name="action" value="close" /><input type="hidden" name="report" value={r.id} />
+        <h3>{canCheck ? '2. Close it' : 'Close it'}</h3>
+        <input type="text" name="note" maxlength="300" placeholder="Note for your records (optional)" aria-label={`Note about ${shelter.name} (optional)`} />
+        <div class="row" style="margin-top:.6rem">
+          <button class={`btn sm ${r.answer === 'fixed' ? 'teal' : 'ghost'}`} name="outcome" value="fixed">✅ Listing fixed</button>
+          <button class={`btn sm ${r.answer === 'correct' ? 'teal' : 'ghost'}`} name="outcome" value="correct">👍 Listing was right</button>
+          <button class="btn sm ghost" name="outcome" value="unclear">🤷 Could not tell</button>
+        </div>
+      </form>
+    </>
+  )}
+</article>

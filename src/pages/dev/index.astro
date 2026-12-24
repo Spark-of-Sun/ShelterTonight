@@ -1,0 +1,147 @@
+---
+// Developer review: verify, approve, reject and suspend organizations; appoint admins; see search gaps.
+import Staff from '../../layouts/Staff.astro';
+import { sendInviteEmail } from '../../lib/invite';
+const { db, user } = Astro.locals as any;
+const { data: dev } = await db.from('developers').select('user_id').eq('user_id', user.id).maybeSingle();
+if (!dev) return Astro.redirect('/dash');
+
+const CHECKS = [['site', 'Website matches the legal name'], ['ein', 'EIN found in IRS Tax Exempt Organization Search'], ['email', 'Official email domain (agencies)'], ['call', 'Called the publicly listed phone number']];
+let flash: { kind: 'ok' | 'bad'; text: string } | null = null;
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  const a = String(fd.get('action'));
+  let r: any;
+  if (a === 'status') {
+    const ticked = CHECKS.filter(([k]) => fd.get(`c_${k}`)).map(([, l]) => `✓ ${l}`);
+    const notes = [...ticked, String(fd.get('notes') ?? '').trim()].filter(Boolean).join('; ');
+    r = await db.rpc('dev_set_org_status', { p_org: String(fd.get('org')), p_status: String(fd.get('status')), p_reason: String(fd.get('reason') ?? ''), p_notes: notes });
+  } else if (a === 'admin') r = await db.rpc('invite_member', { p_org: String(fd.get('org')), p_email: String(fd.get('email')), p_role: 'admin', p_name: null });
+  else if (a === 'demo') r = await db.rpc('dev_refresh_demo');
+  let mail = '';
+  if (a === 'admin' && !r?.error && r?.data?.result === 'ok') {
+    const who = String(fd.get('email')).trim(), sent = (await sendInviteEmail(Astro.url.origin, who, '')).status;
+    mail = sent === 'sent' ? `${who} is the new admin. We emailed a link to choose a password.` : sent === 'existing' ? `${who} is the new admin. They already have an account and see it at their next sign-in.`
+      : `${who} is the new admin, but the email could not be sent. Ask them to sign up at /signup with this address.`;
+  }
+  const result = r?.error ? 'error' : r?.data?.result;
+  const done: Record<string, string> = { status: `Status changed to ${fd.get('status')}.`, admin: mail, demo: 'Sample update times restaged.' };
+  flash = result === 'ok' ? { kind: 'ok', text: done[a] } : { kind: 'bad', text: result === 'reason_required' ? 'Write a reason to reject or suspend.' : 'Not saved. Please try again.' };
+}
+
+const filter = Astro.url.searchParams.get('status') ?? 'pending';
+const [{ data: orgs }, { data: gaps }, { data: people }, { data: admins }] = await Promise.all([
+  db.from('organizations').select('*').order('created_at', { ascending: false }),
+  db.from('search_gaps').select('area, grp, filters').gte('at', new Date(Date.now() - 30 * 864e5).toISOString()).limit(1000),
+  db.rpc('dev_applicants'),
+  db.from('memberships').select('org_id, invite_email, user_id').eq('role', 'admin').eq('active', true),
+]);
+const applicant = (o: any) => (people ?? []).find((p: any) => p.org_id === o.id);
+const adminOf = (o: any) => (admins ?? []).find((m: any) => m.org_id === o.id);
+const all = orgs ?? [];
+const groups: Record<string, (o: any) => boolean> = {
+  pending: (o) => o.status === 'submitted' || o.status === 'checking',
+  approved: (o) => o.status === 'approved',
+  stopped: (o) => ['rejected', 'suspended', 'closed'].includes(o.status),
+  all: () => true,
+};
+const tabs: [string, string][] = [['pending', '🕓 Needs review'], ['approved', '✅ Approved'], ['stopped', '⛔ Rejected / suspended'], ['all', '📚 All']];
+const shown = all.filter(groups[filter] ?? groups.pending);
+const statusPill: Record<string, [string, string]> = {
+  submitted: ['pri', '📨 Submitted'], checking: ['vio', '🔎 Checking'], approved: ['ok', '✅ Approved'],
+  rejected: ['bad', '❌ Rejected'], suspended: ['bad', '⛔ Suspended'], closed: ['', '🔒 Closed'],
+};
+const typeIcon: Record<string, string> = { nonprofit: '💚', government: '🏛️', faith: '🕊️', community: '🤝' };
+const initials = (n: string) => n.split(/\s+/).filter((w) => /^[A-Za-z]/.test(w)).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
+const gapCounts = Object.entries((gaps ?? []).reduce((m: any, x: any) => { const k = `${x.area} · ${x.grp ?? 'any'}${x.filters ? ` · ${x.filters}` : ''}`; m[k] = (m[k] ?? 0) + 1; return m; }, {}))
+  .sort((a: any, b: any) => b[1] - a[1]).slice(0, 10) as [string, number][];
+---
+<Staff title="Developer review" eyebrow="🛠️ Platform" subtitle="Verify organizations before their shelters reach the public." flash={flash}
+  help="Approving makes the applicant the first admin. Suspending hides every listing of that organization at once. Rejecting or suspending needs a reason.">
+
+  <nav class="tabs rise" aria-label="Filter organizations">
+    {tabs.map(([k, l]) => <a href={`?status=${k}`} aria-current={filter === k ? 'page' : undefined}>{l} <span class="pill" style="margin-left:.25rem">{all.filter(groups[k]).length}</span></a>)}
+  </nav>
+
+  {shown.length === 0 && <div class="card empty rise"><div class="big">🎉</div><h2>Nothing here</h2><p class="muted">No organizations in this list.</p></div>}
+
+  {shown.map((o: any, i: number) => {
+    const [tone, label] = statusPill[o.status] ?? ['', o.status];
+    const pending = o.status === 'submitted' || o.status === 'checking';
+    return (
+      <article class="card rise" style={`--i:${i};margin-bottom:1rem`}>
+        <header class="row" style="align-items:flex-start">
+          <div class="avatar" style="width:52px;height:52px;font-size:1.1rem;border-radius:16px">{initials(o.legal_name)}</div>
+          <div class="grow">
+            <h2 style="margin:0">{o.legal_name} {o.is_demo && <span class="pill">Demo</span>}</h2>
+            <div class="muted small">{typeIcon[o.org_type]} {o.org_type} · applied {new Date(o.created_at).toLocaleDateString('en-US', { dateStyle: 'medium' })}</div>
+          </div>
+          <span class={`pill ${tone}`} style="font-size:.85rem">{label}</span>
+        </header>
+
+        <div class="grid cols-2" style="margin:1rem 0;gap:.6rem">
+          {[['🙋', 'Requested by', applicant(o) ? `${applicant(o).email}${applicant(o).confirmed ? '' : ' (not confirmed)'}` : null],
+            ['🔐', 'Admin sign-in', adminOf(o) ? `${adminOf(o).invite_email}${adminOf(o).user_id ? '' : ' (invited, not signed in yet)'}` : null],
+            ['🌐', 'Website', o.website ? <a href={o.website} rel="noopener" target="_blank">{o.website.replace(/^https?:\/\//, '')} ↗</a> : null],
+            ['📞', 'Public phone', o.public_phone], ['✉️', 'Public email', o.public_email],
+            ['🏠', 'Headquarters', o.hq_address], ['🗺️', 'Service area', o.service_area],
+            ['🧾', 'Tax ID (EIN)', o.tax_id ? <>{o.tax_id} · <a href="https://apps.irs.gov/app/eos/" rel="noopener" target="_blank">IRS search ↗</a></> : null],
+            ['👤', 'Main contact', o.main_contact], ['👥', 'Backup contact', o.backup_contact]].map(([ic, k, val]) => (
+            <div style="padding:.6rem .8rem;border-radius:14px;background:var(--surface2)">
+              <div class="muted small" style="font-weight:800">{ic} {k}</div><div style="word-break:break-word">{val || <span class="muted">Not given</span>}</div>
+            </div>
+          ))}
+        </div>
+        {o.proof && <div class="notice" style="margin-bottom:.75rem"><span>📎</span><span><strong>Proof:</strong> <span style="white-space:pre-wrap">{o.proof}</span></span></div>}
+        {(o.review_notes || o.status_reason) && (
+          <details style="margin-bottom:.75rem"><summary style="cursor:pointer;font-weight:800">🧾 Review log</summary>
+            <div class="muted small" style="white-space:pre-wrap;margin-top:.4rem">{o.review_notes}{o.status_reason && `\nReason: ${o.status_reason}`}</div></details>
+        )}
+
+        <form method="post" style="border-top:1px dashed var(--line);padding-top:1rem">
+          <input type="hidden" name="action" value="status" /><input type="hidden" name="org" value={o.id} />
+          {pending && (
+            <>
+              <div class="small" style="font-weight:800;margin-bottom:.4rem">Verification checklist</div>
+              <div class="row" style="gap:.4rem;margin-bottom:.75rem">{CHECKS.map(([k, l]) => <label class="check small"><input type="checkbox" name={`c_${k}`} value="1" /> {l}</label>)}</div>
+            </>
+          )}
+          <div class="row">
+            <input class="grow" type="text" name="notes" placeholder="Notes (saved to the review log)" aria-label="Notes" maxlength="1000" />
+            <input class="grow" type="text" name="reason" placeholder="Reason (needed to reject or suspend)" aria-label="Reason" maxlength="500" />
+          </div>
+          <div class="row" style="margin-top:.75rem">
+            {o.status === 'submitted' && <button class="btn ghost" type="submit" name="status" value="checking">🔎 Start checking</button>}
+            {o.status !== 'approved' && <button class="btn teal" type="submit" name="status" value="approved" data-confirm={`Approve ${o.legal_name}? ${applicant(o)?.email ?? 'The applicant'} becomes its admin and approved shelters can appear publicly.`}>✅ Approve</button>}
+            {pending && <button class="btn danger" type="submit" name="status" value="rejected" data-confirm={`Reject ${o.legal_name}?`} data-confirm-type="REJECT">❌ Reject</button>}
+            {o.status === 'approved' && <button class="btn danger" type="submit" name="status" value="suspended" data-confirm={`Suspend ${o.legal_name}? Every one of its listings disappears from search and maps immediately.`} data-confirm-type="SUSPEND">⛔ Suspend</button>}
+            {(o.status === 'approved' || o.status === 'suspended') && <button class="btn ghost" type="submit" name="status" value="closed" data-confirm={`Close ${o.legal_name} permanently? Its listings will be hidden.`} data-confirm-type="CLOSE">🔒 Close</button>}
+          </div>
+        </form>
+
+        <details style="margin-top:.75rem"><summary style="cursor:pointer;font-weight:800" class="small">👑 Replace the admin</summary>
+          <form method="post" class="row" style="margin-top:.5rem" data-confirm={`Replace the admin of ${o.legal_name}? The current admin loses access now.`}><input type="hidden" name="action" value="admin" /><input type="hidden" name="org" value={o.id} />
+            <input class="grow" type="email" name="email" placeholder="admin@organization.org" aria-label="Admin email" required />
+            <button class="btn sm" type="submit">Send invitation</button></form>
+          <p class="muted small" style="margin:.4rem 0 0">An organization has one admin. The current admin loses access now; the new one gets it when they sign in with that confirmed email.</p>
+        </details>
+      </article>
+    );
+  })}
+
+  <div class="grid cols-2" style="margin-top:1.5rem">
+    <div class="card rise">
+      <h2>🕳️ Search gaps <span class="muted small">(last 30 days)</span></h2>
+      <p class="muted small" style="margin-top:0">Searches that found no suitable or no free shelter, by broad area. These count searches, not people.</p>
+      {gapCounts.length ? gapCounts.map(([k, n]) => (
+        <div style="margin:.5rem 0"><div class="row small"><span class="grow">{k}</span><strong>{n}</strong></div>
+          <div class="bar"><i style={`width:${(n / gapCounts[0][1]) * 100}%;background:linear-gradient(90deg,var(--primary),var(--primary2))`}></i></div></div>
+      )) : <p class="muted">None yet.</p>}
+    </div>
+    <div class="card rise" style="--i:1">
+      <h2>🎬 Sample data</h2>
+      <p class="muted small" style="margin-top:0">Sets sample counts to a mix of fresh, "call first" and hidden ages, so the freshness labels can be shown in a demo.</p>
+      <form method="post"><input type="hidden" name="action" value="demo" /><button class="btn ghost" type="submit">🔄 Restage sample update times</button></form>
+    </div>
+  </div>
+</Staff>

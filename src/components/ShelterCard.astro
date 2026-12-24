@@ -1,0 +1,62 @@
+---
+import { dict } from '../lib/i18n';
+import { clockAt, TONIGHT_MIN } from '../lib/tonight';
+import { freshness, ageText, clock, tel, mapsLink, shelterPath } from '../lib/util';
+interface Props { s: any; group: string; alts?: any[] }
+const { s, group, alts = [] } = Astro.props;
+const lang = Astro.locals.lang;
+const t = dict(lang);
+const fr = freshness(s.updated_at);
+const unit = s.unit === 'rooms' ? t.roomsU : t.bedsU;
+const closed = s.status === 'closed';
+const isFull = fr !== 'hidden' && s.free_count === 0;
+---
+<article class="card">
+  <h3>{s.name}</h3>
+  <div class="muted">{s.org_name} · 📏 {s.distance_mi.toFixed(1)} mi {t.straight}</div>
+  <p style="margin:.5rem 0">
+    {s.free_count == null || fr === 'hidden'
+      ? <span class="beds">📞 {t.callCheck}</span>
+      : isFull
+        ? <span class="beds bad">⛔ {t.full}</span>
+        : <span class="beds ok">🛏️ {s.free_count} {unit} {t.free}</span>}
+    <br />
+    {fr === 'confirmed' && <span class="pill ok">✅ {t.confirmed}</span>}
+    {fr === 'callFirst' && <span class="pill warn">⚠️ {t.callFirst}</span>}
+    <span class="muted">{t.updated}: {ageText(s.updated_at, t)}</span>
+  </p>
+  <p style="margin:.25rem 0">
+    {closed
+      ? <span class="pill bad">🚫 {t.tempClosed}{s.closed_reason ? `: ${s.closed_reason}` : ''}</span>
+      : !s.has_hours ? <span class="muted">{t.checkin}: {t.notProvided}</span>
+      : s.open_now
+        ? s.closing_soon
+          ? <span class="pill warn">⏳ {t.closingSoon} ({t.closes} {clock(s.today_end, lang)})</span>
+          : <span class="pill ok">🟢 {t.openIntake}{s.today_start !== s.today_end && ` · ${t.closes} ${clock(s.today_end, lang)}`}</span>
+        : s.opens_in !== null && s.opens_in <= TONIGHT_MIN
+          ? <span class="pill warn">🕕 {t.opens} {clockAt(s.opens_at, s.timezone, lang)}{s.closes_in !== null && `–${clockAt(s.closes_at, s.timezone, lang)}`}</span>
+          : <span class="pill bad">🔴 {t.closedIntake}{s.today_start && ` · ${t.opens} ${clock(s.today_start, lang)}–${clock(s.today_end, lang)}`}</span>}
+  </p>
+  <p style="margin:.5rem 0">📍 {s.address}{s.city ? `, ${s.city}` : ''}
+    {s.landmark && <><br />🏛️ {s.landmark}</>}
+    {s.bus_route && <><br />🚌 {s.bus_stop ? `${s.bus_stop}: ` : ''}{s.bus_route}</>}
+  </p>
+  {s.directions && <p class="muted" style="margin:.25rem 0">🧭 {s.directions}</p>}
+  <div class="actions">
+    {s.phone && <a class="btn" href={tel(s.phone)}>📞 {t.call}</a>}
+    <a class="btn alt" href={mapsLink(s.lat, s.lng)} rel="noopener">🗺️ {t.directions}</a>
+    <a class="btn alt" href={`${shelterPath(s)}?g=${group}`}>ℹ️ {t.details}</a>
+  </div>
+  {alts.length > 0 && (
+    <div class="notice" style="margin-bottom:0">
+      <strong>➡️ {t.tryThese}</strong>
+      <ul style="margin:.25rem 0 0;padding-left:1.2rem">
+        {alts.map((a) => (
+          <li><a href={`${shelterPath(a)}?g=${group}`}>{a.name}</a> · {a.distance_mi.toFixed(1)} mi
+            {a.free_count != null && freshness(a.updated_at) !== 'hidden' && ` · ${a.free_count} ${t.free}`}
+            {a.phone && <> · <a href={tel(a.phone)}>📞 {a.phone}</a></>}</li>
+        ))}
+      </ul>
+    </div>
+  )}
+</article>

@@ -1,0 +1,153 @@
+---
+// Layout for everyone who is not a visitor: managers, org admins, developers, and the sign-in pages.
+import '../styles/staff.css';
+import { step } from '../lib/reports';
+import Toaster from '../components/staff/Toaster';
+interface Props { title: string; subtitle?: string; eyebrow?: string; help?: string; bare?: boolean; flash?: { kind: 'ok' | 'warn' | 'bad'; text: string } | null }
+const { title, subtitle, eyebrow, help, bare = false, flash = null } = Astro.props;
+const { user, db } = Astro.locals as any;
+const path = Astro.url.pathname;
+const tab = Astro.url.searchParams.get('tab') ?? 'overview';
+
+let admin: any[] = [], demo = false, isManager = false, isDev = false, isApi = false, canApi = false, reps: any[] = [], unread = 0;
+if (user && db && !bare) {
+  const [{ data: mems }, { data: dev }, { data: open }, { data: un }, { data: api }, { data: keys }] = await Promise.all([
+    db.from('memberships').select('org_id, role, organizations(legal_name, is_demo)').eq('user_id', user.id).eq('active', true),
+    db.from('developers').select('user_id').eq('user_id', user.id).maybeSingle(),
+    db.from('reports').select('asked_at, answered_at, resolved_at, shelters!inner(org_id)').is('resolved_at', null),
+    db.rpc('unread_messages'),
+    db.rpc('is_api_account'),
+    db.from('api_keys').select('id').limit(1),
+  ]);
+  unread = un ?? 0;
+  admin = (mems ?? []).filter((m: any) => m.role === 'admin');
+  isManager = (mems ?? []).some((m: any) => m.role === 'manager');
+  isDev = !!dev;
+  canApi = api === true;
+  isApi = canApi && ((keys ?? []).length > 0 || path === '/dash/api-keys');   // an invited manager or a new admin is not one
+  demo = (mems ?? []).some((m: any) => m.organizations?.is_demo);
+  reps = open ?? [];
+}
+// Menu counts: an admin sees reports to work on; a manager sees reports not answered yet.
+const todo = (org: string) => reps.filter((r) => r.shelters.org_id === org && step(r) === 'todo').length;
+const toAnswer = reps.filter((r) => !r.answered_at && !admin.some((m) => m.org_id === r.shelters.org_id)).length;
+const cur = (href: string, t?: string) => (path === href && (!t || t === tab) ? 'page' : undefined);
+const initials = (user?.name || user?.email || '?').split(/[\s@.]/).filter(Boolean).slice(0, 2).map((s: string) => s[0].toUpperCase()).join('');
+---
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="robots" content="noindex" />
+<meta name="theme-color" content="#ee7800" />
+<title>{title} · ShelterTonight staff</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🛏️</text></svg>" />
+</head>
+<body>
+  <div class="blobs" aria-hidden="true"><i></i><i></i><i></i></div>
+  {bare ? <slot /> : (
+    <div class="scrim" data-close-nav></div>
+    <div class="shell">
+      <aside class="side" aria-label="Main navigation">
+        <a class="logo" href="/dash"><span class="mark">🛏️</span><span>Shelter<b>Tonight</b></span></a>
+        <nav class="nav">
+          <a href="/dash" aria-current={cur('/dash')}><span class="ic">🏠</span>Home</a>
+          {isManager && <a href="/dash/shelters" aria-current={cur('/dash/shelters')}><span class="ic">🛏️</span>My shelter{toAnswer > 0 && <span class="badge" title="Reports to answer">{toAnswer}</span>}</a>}
+          {admin.map((m: any) => {
+            const base = `/dash/org/${m.org_id}`;
+            return (<>
+              <div class="group">{m.organizations?.legal_name} · admin</div>
+              <a href={base} aria-current={cur(base, 'overview')}><span class="ic">📊</span>Overview</a>
+              <a href={`${base}?tab=locations`} aria-current={cur(base, 'locations')}><span class="ic">📍</span>Locations</a>
+              <a href={`${base}?tab=team`} aria-current={cur(base, 'team')}><span class="ic">👥</span>Team</a>
+              <a href={`${base}?tab=reports`} aria-current={cur(base, 'reports')}><span class="ic">🚩</span>Reports{todo(m.org_id) > 0 && <span class="badge" title="Reports to do">{todo(m.org_id)}</span>}</a>
+              <a href={`${base}?tab=activity`} aria-current={cur(base, 'activity')}><span class="ic">🧾</span>Activity</a>
+              <a href={`${base}?tab=profile`} aria-current={cur(base, 'profile')}><span class="ic">⚙️</span>Organization</a>
+            </>);
+          })}
+          {isDev && <><div class="group">Platform</div><a href="/dev" aria-current={cur('/dev')}><span class="ic">🛠️</span>Developer review</a></>}
+          {(isManager || admin.length > 0 || isDev) && <a href="/dash/messages" aria-current={cur('/dash/messages')}><span class="ic">✉️</span>Messages{unread > 0 && <span class="badge" title="Unread messages">{unread}</span>}</a>}
+          {(!admin.length || isManager || isDev) && <a href="/dash/activity" aria-current={cur('/dash/activity')}><span class="ic">🧾</span>{admin.length ? 'My activity' : 'Activity'}</a>}
+          {canApi && <a href="/dash/api-keys" aria-current={cur('/dash/api-keys')}><span class="ic">🔑</span>API keys</a>}
+          {!isManager && !admin.length && !isDev && <a href="/dash/apply" aria-current={cur('/dash/apply')}><span class="ic">📝</span>Request access</a>}
+          <div class="group">Help</div>
+          <a href="/dash/help" aria-current={cur('/dash/help')}><span class="ic">❓</span>Roles & help</a>
+          <a href="/"><span class="ic">🌍</span>Visitor site</a>
+        </nav>
+        <div class="foot">
+          <div class="me">
+            <div class="avatar">{initials}</div>
+            <div class="who"><div>{user?.name || 'Staff'}</div><small>{user?.email}</small>{isApi && <span class="pill pri">🔑 API account</span>}</div>
+          </div>
+          <form method="post" action="/logout"><button class="btn ghost sm" type="submit" style="width:100%">↪ Sign out</button></form>
+        </div>
+      </aside>
+      <div>
+        <header class="topbar">
+          <button class="btn ghost icon" type="button" data-open-nav aria-label="Open menu">☰</button>
+          <a class="logo" href="/dash"><span class="mark" style="width:34px;height:34px;font-size:1.05rem">🛏️</span><span>Shelter<b>Tonight</b></span></a>
+          <span style="width:44px"></span>
+        </header>
+        {demo && <p class="demo">Demo organization. Visitors see its shelters only in Demo, never in Live.</p>}
+        <main class="main">
+          <div class="pagehead rise">
+            <div>
+              {eyebrow && <div class="eyebrow">{eyebrow}</div>}
+              <h1>{title}</h1>
+              {subtitle && <p>{subtitle}</p>}
+            </div>
+            <slot name="actions" />
+          </div>
+          {help && <div class="notice rise" style="--i:1"><span>💡</span><span>{help}</span></div>}
+          <slot />
+        </main>
+      </div>
+    </div>
+  )}
+  <dialog id="confirm-dlg" class="confirm-dlg" aria-labelledby="confirm-title">
+    <div class="confirm-ico">⚠️</div>
+    <h2 id="confirm-title">Are you sure?</h2>
+    <p id="confirm-msg"></p>
+    <div id="confirm-type" hidden>
+      <label class="f" for="confirm-input">To confirm, type <strong id="confirm-word"></strong> below.</label>
+      <input id="confirm-input" type="text" autocomplete="off" spellcheck="false" />
+    </div>
+    <div class="row" style="justify-content:flex-end;margin-top:1.25rem">
+      <button type="button" class="btn ghost" id="confirm-cancel">Cancel</button>
+      <button type="button" class="btn danger" id="confirm-ok">Confirm</button>
+    </div>
+  </dialog>
+  <Toaster client:load initial={flash} />
+  <script is:inline>
+    // High-impact actions: a confirmation card inside the page (data-confirm), with an optional typed word (data-confirm-type).
+    (function () {
+      var dlg = document.getElementById('confirm-dlg'), msg = document.getElementById('confirm-msg'), wrap = document.getElementById('confirm-type'),
+          word = document.getElementById('confirm-word'), input = document.getElementById('confirm-input'), ok = document.getElementById('confirm-ok'), pending = null;
+      document.addEventListener('submit', function (e) {
+        var form = e.target, sub = e.submitter, el = sub && sub.dataset.confirm ? sub : form;
+        if (!el.dataset || !el.dataset.confirm || form.dataset.confirmed === '1') { delete form.dataset.confirmed; return; }
+        e.preventDefault();
+        pending = { form: form, sub: sub, need: (el.dataset.confirmType || '').toUpperCase() };
+        msg.textContent = el.dataset.confirm;
+        wrap.hidden = !pending.need; word.textContent = pending.need; input.value = '';
+        ok.disabled = !!pending.need; ok.textContent = sub && sub.textContent.trim() ? sub.textContent.trim() : 'Confirm';
+        dlg.showModal(); (pending.need ? input : ok).focus();
+      }, true);
+      input.addEventListener('input', function () { ok.disabled = input.value.trim().toUpperCase() !== pending.need; });
+      ok.addEventListener('click', function () {
+        if (!pending || ok.disabled) return;
+        var p = pending; pending = null; dlg.close();
+        p.form.dataset.confirmed = '1';
+        if (p.sub) p.form.requestSubmit(p.sub); else p.form.requestSubmit();
+      });
+      document.getElementById('confirm-cancel').addEventListener('click', function () { pending = null; dlg.close(); });
+    })();
+    (function () {
+      document.body.classList.remove('nav-open');
+      document.querySelectorAll('[data-open-nav]').forEach(function (b) { b.onclick = function () { document.body.classList.add('nav-open'); }; });
+      document.querySelectorAll('[data-close-nav]').forEach(function (b) { b.onclick = function () { document.body.classList.remove('nav-open'); }; });
+    })();
+  </script>
+</body>
+</html>

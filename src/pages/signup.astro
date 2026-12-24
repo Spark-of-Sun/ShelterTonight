@@ -1,0 +1,62 @@
+---
+import Staff from '../layouts/Staff.astro';
+import AuthHero from '../components/AuthHero.astro';
+import { signUp } from '../lib/backend';
+const msg: Record<string, string> = {
+  PASSWORD_TOO_SHORT: 'Use a password of at least 12 characters.',
+  USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL: 'An account with this email already exists. Sign in instead.',
+  over_request_rate_limit: 'Too many attempts. Wait a minute and try again.',
+};
+// Someone asking for access goes on to the organization form after confirming their email.
+const org = Astro.url.searchParams.get('for') === 'organization';
+const api = Astro.url.searchParams.get('for') === 'api';
+const goTo = org ? '/dash/apply' : api ? '/dash/api-keys' : '';
+const next = goTo ? `&next=${goTo}` : '';
+const signIn = goTo ? `/login?next=${goTo}` : '/login';
+let error = '';
+let sent = false;
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  const password = String(fd.get('password') ?? '');
+  if (password.length < 12) error = msg.PASSWORD_TOO_SHORT;
+  else {
+    const r = await signUp(String(fd.get('email') ?? '').trim(), password, String(fd.get('name') ?? '').trim().slice(0, 100), `${Astro.url.origin}/login?verified=1${next}`);
+    if (r.error) error = msg[r.error] ?? 'Sign-up failed. Please try again.';
+    else sent = true;
+  }
+}
+---
+<Staff title="Create account" bare flash={error ? { kind: 'bad', text: error } : null}>
+  <div class="auth">
+    <AuthHero title={org ? 'Request access 🏢' : api ? 'API account 🔑' : 'Join ShelterTonight 🤝'} text={org ? 'For the person who will be the admin of a new organization.' : api ? 'For people who build apps with shelter data. It has no access to any organization.' : 'For managers and admins who were invited.'} />
+    <section class="panel">
+      <div class="card pop">
+        {sent ? (
+          <div class="empty">
+            <div class="big">📬</div>
+            <h2>Check your email</h2>
+            <p class="muted">{org ? 'Open the confirmation link, then sign in. The form about your organization comes next.' : api ? 'Open the confirmation link, then sign in and create your first key.' : 'Open the confirmation link, then sign in. Your shelter appears after that.'}</p>
+            <a class="btn" href={signIn}>Go to sign in</a>
+          </div>
+        ) : (
+          <>
+            <h2>{org ? '1️⃣ Create your account' : api ? '🔑 Create an API account' : '🆕 Create a staff account'}</h2>
+            <p class="muted small">{org ? 'Use your own work email. It becomes the admin sign-in for your organization.' : api ? 'Use an email that is not a manager or admin sign-in.' : <>Use exactly the email address your admin invited. Nobody invited you? <a href="/request-access">Request access</a>.</>}</p>
+            {error && <div class="notice bad" role="alert">⚠️ {error}</div>}
+            <form method="post">
+              <label class="f" for="name">Your name</label>
+              <input id="name" name="name" type="text" autocomplete="name" required maxlength="100" />
+              <label class="f" for="email">{api ? 'Email' : 'Work email'}</label>
+              <input id="email" name="email" type="email" autocomplete="email" required />
+              <label class="f" for="password">Password <span class="muted">(12+ characters)</span></label>
+              <input id="password" name="password" type="password" autocomplete="new-password" minlength="12" required />
+              <button class="btn" type="submit" style="width:100%;margin-top:1.25rem">Create account →</button>
+            </form>
+            <hr />
+            <p class="small" style="margin:0"><a href={signIn}>Already have an account? Sign in</a></p>
+          </>
+        )}
+      </div>
+    </section>
+  </div>
+</Staff>

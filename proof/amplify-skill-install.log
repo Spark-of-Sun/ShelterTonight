@@ -1,0 +1,5 @@
+Tue Dec 22 12:25:54 UTC 2026
+aws-cli/2.44.6 Python/3.14.10 Linux/6.6.87.2-microsoft-standard-WSL2 exe/x86_64.ubuntu.22
+$ aws agent-toolkit add-skill --skill-name aws-amplify
+  Installed aws-amplify (v3) to Claude Code — ~/.claude/skills.
+  Installed aws-amplify (v3) to Kiro — ~/.kiro/skills.

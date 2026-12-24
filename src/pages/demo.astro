@@ -1,0 +1,80 @@
+---
+// "Try both sides": what a visitor sees next to the front desk's buttons, on sample shelters only.
+// Mark a shelter full and the visitor is pointed to the next one. Plain forms, no JavaScript and no account.
+import Base from '../layouts/Base.astro';
+import ShelterCard from '../components/ShelterCard.astro';
+import Weather from '../components/Weather.astro';
+import { anon } from '../lib/backend';
+import { clientIp } from '../lib/open';
+import { slowDown } from '../lib/limit';
+import { hazardNear } from '../lib/weather';
+import { searchTonight, needsGroup, opensTonight, tryInstead } from '../lib/tonight';
+import { freshness, ageText } from '../lib/util';
+import { dict } from '../lib/i18n';
+
+const t = dict('en');
+const start = { lat: 47.6009, lng: -122.332 };   // Pioneer Square, Seattle
+const g = 'women';
+let note = '';
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  let addr: string | undefined; try { addr = Astro.clientAddress; } catch {}
+  if (!slowDown(`demo:${clientIp(Astro.request, addr)}`, 40)) note = 'slow';
+  else {
+    const { data, error } = await anon().rpc('demo_set_beds', { p_shelter: String(fd.get('shelter')), p_grp: g, p_new: Number(fd.get('beds')) });
+    note = error ? 'error' : data;
+  }
+  return Astro.redirect(`/demo?r=${note}#desk`, 303);
+}
+const r = Astro.url.searchParams.get('r');
+const [found, alert] = await Promise.all([searchTonight(start, g, {}, true).catch(() => null), hazardNear(start.lat, start.lng)]);
+const rows = (found ?? []).filter((s: any) => s.is_demo);
+const desk = rows.filter((s: any) => !needsGroup(s, {}));
+---
+<Base title="Try both sides" wide>
+  <h1>Try both sides</h1>
+  <p>Imagine a woman in Pioneer Square, Seattle, who needs a bed tonight. This page shows her phone and the shelters' front desks together.
+    <strong>Mark the first shelter full: her phone says so and points her to the next one.</strong></p>
+  {!found && <p class="notice bad" role="alert">⚠️ {t.backendDown}</p>}
+  <div class="both">
+    <div>
+      <h2 style="margin-top:0">📱 What she sees</h2>
+      <Weather alert={alert} />
+      {desk.map((s: any) => <ShelterCard s={s} group={g} alts={tryInstead(s, desk, {})} />)}
+    </div>
+    <div id="desk">
+      <h2 style="margin-top:0">🛏️ What the front desk taps</h2>
+      {r === 'ok' && <p class="notice" role="status">✅ Saved. Her phone shows the new count.</p>}
+      {(r === 'slow' || r === 'limited') && <p class="notice warn" role="status">Too many changes for now. Please wait a minute.</p>}
+      {(r === 'error' || r === 'denied' || r === 'invalid') && <p class="notice bad" role="alert">⚠️ {t.notSent}</p>}
+      {desk.map((s: any) => {
+        const old = freshness(s.updated_at) === 'hidden';
+        return (
+          <form method="post" class="card desk">
+            <input type="hidden" name="shelter" value={s.id} />
+            <div><strong>{s.name}</strong>
+              <div class="muted">{ageText(s.updated_at, t)}{old && ' · count hidden from visitors'}{!opensTonight(s) && ' · check-in is over for tonight'}</div></div>
+            <div class="tap">
+              <button class="alt" name="beds" value={s.free_count - 1} disabled={s.free_count <= 0} aria-label={`One fewer bed at ${s.name}`}>−</button>
+              <output>{s.free_count}<small> of {s.capacity}</small></output>
+              <button class="alt" name="beds" value={s.free_count + 1} disabled={s.free_count >= s.capacity} aria-label={`One more bed at ${s.name}`}>+</button>
+              <button class="bad" name="beds" value="0" disabled={s.free_count === 0 && !old} aria-label={`${s.name} is full`}>Full</button>
+            </div>
+          </form>
+        );
+      })}
+      <p class="muted">Sample shelters only. Other people may be trying this too, and everything resets by itself after about 90 minutes.
+        In the real dashboard, only that shelter's own manager can change its count, and the database enforces it.</p>
+    </div>
+  </div>
+  <style>
+    .both{display:grid;gap:1.5rem}
+    @media(min-width:760px){.both{grid-template-columns:1fr 1fr;align-items:start}}
+    .desk{display:grid;gap:.75rem}
+    .tap{display:flex;gap:.5rem;align-items:center}
+    .tap output{min-width:5.5rem;text-align:center;font-size:1.5rem;font-weight:800}
+    .tap small{font-size:.9rem;font-weight:400;color:var(--muted)}
+    .tap button{min-width:52px}
+    .tap button:disabled{opacity:.35;cursor:not-allowed}
+  </style>
+</Base>

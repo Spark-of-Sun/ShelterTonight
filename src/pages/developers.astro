@@ -1,0 +1,36 @@
+---
+// API docs for developers. Plain HTML, no JavaScript.
+import Base from '../layouts/Base.astro';
+const o = Astro.url.origin;
+const urls = [
+  ['/api/v1/shelters', 'Every listed shelter'],
+  ['/api/v1/shelters?zip=98101', 'Within 25 miles of a US ZIP code, nearest first'],
+  ['/api/v1/shelters?lat=47.61&lng=-122.33&radius=10', 'Within radius miles (1 to 50) of a point'],
+  ['/api/v1/shelters?zip=98101&group=women&open_now=1', 'Filters: group = men, women or families; open_now=1'],
+  ['/api/v1/shelters/{id}', 'One shelter by id'],
+  ['/api/v1/shelters?mode=demo', 'Sample shelters, for building and testing. Without it you get only real shelters'],
+];
+---
+<Base title="ShelterTonight API for developers">
+  <h1>🔑 ShelterTonight API</h1>
+  <p>Build your own app, bot or kiosk with live shelter data. Read only, JSON, free.</p>
+  <h2>1. Get a key</h2>
+  <ol>
+    <li><a href="/signup?for=api">Create a free API account</a> and confirm your email. Manager and admin accounts cannot hold keys.</li>
+    <li>Open <a href="/dash/api-keys">API keys</a> and create a key. Copy it: it is shown once.</li>
+  </ol>
+  <h2>2. Call the API</h2>
+  <p>Send the key in the <code>X-API-Key</code> header on every request.</p>
+  <pre style="white-space:pre-wrap;word-break:break-all">curl -H "X-API-Key: YOUR_KEY" "{o}/api/v1/shelters?zip=98101"</pre>
+  <ul>{urls.map(([u, d]) => <li><code>{u}</code><br /><small>{d}</small></li>)}</ul>
+  <h2>What each shelter has</h2>
+  <p>Name, operator, address and map point, phone, directions and transit, who it serves, rules, services, open or closed, intake hours with <code>open_now</code>, and free beds per group with when they were last updated.</p>
+  <h2>Rules</h2>
+  <ul>
+    <li>10 requests per second per key. More gets <code>429</code>. A missing or revoked key gets <code>401</code>.</li>
+    <li>Data is at most about 10 seconds old. Show <code>updated_at</code> for bed counts and tell people to call before going.</li>
+    <li>Keep your key on your server. If it leaks, revoke it and create a new one.</li>
+  </ul>
+  <h2>License</h2>
+  <p>Data: <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Credit "ShelterTonight" with a link. Code: MIT.</p>
+</Base>

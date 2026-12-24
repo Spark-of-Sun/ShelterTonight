@@ -1,0 +1,20 @@
+name: CI
+on:
+  push: { branches: [main] }
+  pull_request:
+permissions: { contents: read }
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - name: Home page stays under 50 KB
+        run: |
+          (cd .amplify/compute/default && AMPLIFY_BACKEND_URL=http://localhost:9 AMPLIFY_BACKEND_PUBLISHABLE_KEY=x REPORT_SECRET=x node index.js) &
+          for i in $(seq 20); do curl -sf -o /dev/null http://localhost:3000/ && break; sleep 1; done
+          npm run check:size -- http://localhost:3000

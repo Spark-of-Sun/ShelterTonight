@@ -1,0 +1,132 @@
+---
+// Add or edit a location. Admins can change everything; assigned managers can change details but not
+// the address, map point, groups served or approval (the database refuses those).
+import Staff from '../../layouts/Staff.astro';
+import { anon } from '../../lib/backend';
+const { db, user } = Astro.locals as any;
+const id = Astro.url.searchParams.get('id');
+let orgId = Astro.url.searchParams.get('org');
+let s: any = null;
+if (id) {
+  const { data } = await db.from('shelters').select('*').eq('id', id).maybeSingle();
+  if (!data) return Astro.redirect('/dash');
+  s = data; orgId = s.org_id;
+}
+const { data: mem } = await db.from('memberships').select('role').eq('org_id', orgId).eq('user_id', user.id).eq('active', true).maybeSingle();
+if (!mem || (!id && mem.role !== 'admin')) return Astro.redirect('/dash');   // only the admin adds shelters
+const isAdmin = mem.role === 'admin';
+
+const text = [['name', 'Name *'], ['phone', 'Phone'], ['landmark', 'Nearest landmark'], ['bus_stop', 'Bus stop'], ['bus_route', 'Bus route'], ['free_ride', 'Free ride, if offered'],
+  ['gender_policy', 'Gender policy (who can stay)'], ['age_limits', 'Age limits'], ['children_policy', 'Children (ages, teen boys)'], ['checkout_time', 'Check-out time'], ['cost', 'Cost'],
+  ['max_stay', 'Maximum stay'], ['curfew', 'Curfew'], ['meals', 'Meals'], ['showers', 'Showers'], ['bag_limits', 'Bag limits'], ['pet_policy', 'Pet policy'], ['languages', 'Languages'], ['hours_note', 'Holiday or exception hours']];
+const long = [['directions', 'Short written directions'], ['main_rules', 'Main rules'], ['what_to_bring', 'What to bring (one item per line)']];
+const sensitive = [['address', 'Street address *'], ['city', 'City'], ['state', 'State (2 letters)'], ['zip', 'ZIP code *']];
+// Longest text the database accepts for each field.
+const MAX: Record<string, number> = { name: 150, phone: 40, landmark: 200, bus_stop: 200, bus_route: 200, free_ride: 300, gender_policy: 300, age_limits: 300, children_policy: 300, checkout_time: 60, cost: 120, max_stay: 120, curfew: 120, meals: 200, showers: 120, bag_limits: 200, pet_policy: 200, languages: 200, hours_note: 300, address: 300, city: 100, state: 2, zip: 5 };
+// Check-in hours are read in the shelter's own time zone. States with two zones get the one most people live in.
+const ZONES: Record<string, string> = { 'America/New_York': 'CT DC DE FL GA IN KY MA MD ME MI NC NH NJ NY OH PA RI SC VA VT WV', 'America/Chicago': 'AL AR IA IL KS LA MN MO MS ND NE OK SD TN TX WI',
+  'America/Denver': 'CO ID MT NM UT WY', 'America/Phoenix': 'AZ', 'America/Los_Angeles': 'CA NV OR WA', 'America/Anchorage': 'AK', 'Pacific/Honolulu': 'HI', 'America/Puerto_Rico': 'PR VI' };
+const zoneOf = (state: string) => Object.keys(ZONES).find((z) => ZONES[z].split(' ').includes(state));
+const groupsF = [['serves_men', 'Men'], ['serves_women', 'Women'], ['serves_families', 'Families with children'], ['serves_youth', 'Youth (18–24)'], ['serves_veterans', 'Veterans']];
+const tri = (v: FormDataEntryValue | null) => (v === 'yes' ? true : v === 'no' ? false : null);
+
+let error = '';
+let saved = '';
+let typed: FormData | null = null;   // after an error, show what was typed, not the old values
+const copy = Astro.request.method === 'POST' ? Astro.request.clone() : null;
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  const g = (k: string, n = 600) => String(fd.get(k) ?? '').trim().slice(0, n) || null;
+  const row: any = { accepts_pets: tri(fd.get('accepts_pets')), wheelchair: tri(fd.get('wheelchair')), id_policy: g('id_policy') };
+  for (const [k] of [...text, ...long]) row[k] = g(k);
+  if (isAdmin || !id) {
+    for (const [k] of sensitive) row[k] = g(k);
+    for (const [k] of groupsF) row[k] = fd.get(k) === '1';
+    row.state = (row.state ?? 'WA').toUpperCase();
+    if (row.state !== s?.state) row.timezone = zoneOf(row.state) ?? 'America/Los_Angeles';
+    if (!zoneOf(row.state)) error = 'Enter the two-letter US state, for example WA.';
+    let lat = Number(fd.get('lat')), lng = Number(fd.get('lng'));
+    if (!fd.get('lat') || !Number.isFinite(lat) || !Number.isFinite(lng)) {
+      const { data: z } = await anon().from('zip_codes').select('lat,lng').eq('zip', row.zip ?? '').maybeSingle();
+      if (z) { lat = z.lat; lng = z.lng; } else error = 'Enter a valid ZIP code or the map point (latitude and longitude).';
+    }
+    row.lat = lat; row.lng = lng;
+  }
+  if (!!g('start') !== !!g('end')) error = 'Enter both check-in times, or leave both empty.';
+  if (!error) {
+    const r = id ? await db.from('shelters').update(row).eq('id', id).select('id').single()
+                 : await db.from('shelters').insert({ ...row, org_id: orgId }).select('id').single();
+    if (r.error) error = r.error.code === '42501' || r.error.code === 'WRITE_CONFLICT' ? 'Only an organization admin can change the address or groups served.' : 'Not saved. Check the required fields.';
+    else {
+      const sid = r.data.id;
+      // Same check-in window every day (exceptions go in the note).
+      const start = g('start'), end = g('end');
+      await db.from('shelter_hours').delete().eq('shelter_id', sid);
+      if (start && end) await db.from('shelter_hours').insert([0, 1, 2, 3, 4, 5, 6].map((d) => ({ shelter_id: sid, day: d, intake_start: start, intake_end: end })));
+      let badCap = '';
+      if (isAdmin) for (const grp of ['men', 'women', 'families']) {
+        const c = String(fd.get(`cap_${grp}`) ?? '').trim();
+        const before = String(fd.get(`was_${grp}`) ?? '');
+        if (c !== before || String(fd.get(`unit_${grp}`)) !== String(fd.get(`wasunit_${grp}`)))
+          { const k = await db.rpc('set_capacity', { p_shelter: sid, p_grp: grp, p_capacity: c === '' ? null : Number(c), p_unit: String(fd.get(`unit_${grp}`) ?? 'beds') }); if (k.error || k.data?.result !== 'ok') badCap = grp; }
+      }
+      if (!id) return Astro.redirect(isAdmin ? `/dash/org/${orgId}?tab=locations` : '/dash/shelters');
+      if (badCap) error = `Details saved, but not the capacity for ${badCap}. Use a whole number from 0 to 2000.`; else saved = 'Saved.';
+      s = (await db.from('shelters').select('*').eq('id', id).single()).data;
+    }
+  }
+}
+if (Astro.request.method === 'POST' && error) typed = await copy!.formData();
+const { data: hrs } = id ? await db.from('shelter_hours').select('*').eq('shelter_id', id).limit(1) : { data: [] };
+const { data: caps } = id ? await db.from('availability').select('grp, capacity, unit').eq('shelter_id', id) : { data: [] };
+const cap = (g: string) => (caps ?? []).find((c: any) => c.grp === g);
+const val = (k: string, now: any = s?.[k]) => (typed?.has(k) ? String(typed.get(k)) : now ?? '');
+const ticked = (k: string) => (typed && !lockSensitive ? typed.get(k) === '1' : !!s?.[k]);
+const triVal = (k: string, v = s?.[k]) => (typed?.has(k) ? typed.get(k) : v === true ? 'yes' : v === false ? 'no' : '');
+const lockSensitive = !!id && !isAdmin;
+---
+<Staff title={id ? `Edit: ${s.name}` : 'Add a location'} eyebrow="📍 Location" help={isAdmin ? 'You can change everything. New locations stay hidden until you approve them in Locations.' : 'You can edit details like rules, meals and directions. Ask your admin to change the address or groups served.'} subtitle="Missing details show visitors 'Not provided. Please call.'" flash={saved ? { kind: 'ok', text: saved } : error ? { kind: 'bad', text: error } : null}>
+  {error && <p class="notice bad" role="alert">⚠️ {error}</p>}
+  {!id && <p class="notice">This location stays hidden from the public until you approve it.</p>}
+  {lockSensitive && <p class="notice warn">Address, map point and groups served can only be changed by your organization admin.</p>}
+  <form method="post">
+    <fieldset class="card rise" style="margin-bottom:1rem"><legend><strong>📍 Place</strong></legend>
+      {sensitive.map(([k, l]) => <label class="f">{l}<input type="text" name={k} value={val(k)} maxlength={MAX[k]} disabled={lockSensitive} required={l.endsWith('*')} /></label>)}
+      <div class="row">
+        <label class="f">Latitude<input type="text" name="lat" value={val('lat')} disabled={lockSensitive} inputmode="decimal" /></label>
+        <label class="f">Longitude<input type="text" name="lng" value={val('lng')} disabled={lockSensitive} inputmode="decimal" /></label>
+      </div>
+      <p class="muted">Leave blank to use the ZIP code's center. For an exact pin, copy the coordinates from any map.</p>
+      <p><strong>Groups served</strong></p>
+      <div class="row">{groupsF.map(([k, l]) => <label class="check"><input type="checkbox" name={k} value="1" checked={ticked(k)} disabled={lockSensitive} /> {l}</label>)}</div>
+    </fieldset>
+    <fieldset class="card rise" style="margin-bottom:1rem"><legend><strong>🚪 Entry and stay</strong></legend>
+      <div class="row">
+        <label class="f">Check-in opens<input type="time" name="start" value={val('start', hrs?.[0]?.intake_start?.slice(0, 5))} /></label>
+        <label class="f">Check-in closes<input type="time" name="end" value={val('end', hrs?.[0]?.intake_end?.slice(0, 5))} /></label>
+      </div>
+      <p class="muted">Closing earlier than opening means it runs past midnight. Same time for both means open all day.</p>
+      <label class="f">ID or referral
+        <select name="id_policy"><option value="">Not provided</option>{[['none', 'No ID needed'], ['id', 'Photo ID needed'], ['referral', 'Referral needed'], ['id_or_referral', 'ID or referral']].map(([v, l]) => <option value={v} selected={val('id_policy') === v}>{l}</option>)}</select></label>
+      <div class="row">
+        <label class="f">Accepts pets<select name="accepts_pets">{[['', 'Not provided'], ['yes', 'Yes'], ['no', 'No']].map(([v, l]) => <option value={v} selected={triVal('accepts_pets') === v}>{l}</option>)}</select></label>
+        <label class="f">Wheelchair access<select name="wheelchair">{[['', 'Not provided'], ['yes', 'Yes'], ['no', 'No']].map(([v, l]) => <option value={v} selected={triVal('wheelchair') === v}>{l}</option>)}</select></label>
+      </div>
+      {text.map(([k, l]) => <label class="f">{l}<input type="text" name={k} value={val(k)} maxlength={MAX[k]} required={l.endsWith('*')} /></label>)}
+      {long.map(([k, l]) => <label class="f">{l}<textarea name={k} maxlength="600">{val(k)}</textarea></label>)}
+    </fieldset>
+    {isAdmin && (
+      <fieldset class="card rise" style="margin-bottom:1rem"><legend><strong>🛏️ Capacity (admin)</strong></legend>
+        <p class="muted">Managers update free counts; only admins set capacity. Leave blank if the group is not served.</p>
+        {['men', 'women', 'families'].map((g) => (
+          <div class="row">
+            <label class="f" style="flex:2">{g}<input type="number" name={`cap_${g}`} min="0" max="2000" value={val(`cap_${g}`, cap(g)?.capacity)} /></label>
+            <input type="hidden" name={`was_${g}`} value={cap(g)?.capacity ?? ''} /><input type="hidden" name={`wasunit_${g}`} value={cap(g)?.unit ?? 'beds'} />
+            <label class="f" style="flex:1">Unit<select name={`unit_${g}`}><option value="beds">beds</option><option value="rooms" selected={val(`unit_${g}`, cap(g)?.unit) === 'rooms'}>rooms</option></select></label>
+          </div>
+        ))}
+      </fieldset>
+    )}
+    <div class="row" style="margin-top:1rem"><button class="btn" type="submit">💾 Save</button> {id && (s.approval === 'approved' ? <a class="btn ghost" href={`/poster/${id}`}>🖨️ Door poster</a> : <span class="muted small">The door poster is ready once this location is approved.</span>)}</div>
+  </form>
+</Staff>

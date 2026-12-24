@@ -1,0 +1,14 @@
+---
+// Door-poster QR target. The code carries only the shelter's short name, never anything about the visitor.
+import { anon } from '../../lib/backend';
+import { isGroup, isShelterRef } from '../../lib/util';
+const { id } = Astro.params;
+if (!isShelterRef(id)) return Astro.redirect('/');
+const { data } = await anon().rpc('shelter_point', { p_id: id });
+const pt = data?.[0];
+if (!pt) return Astro.redirect('/');
+const asked = Astro.url.searchParams.get('g');
+const g = isGroup(asked) ? asked : pt.serves_women ? 'women' : pt.serves_men ? 'men' : pt.serves_families ? 'families' : null;
+if (!g) return Astro.redirect('/');
+return Astro.redirect(`/results?g=${g}&from=${id}&mode=${pt.is_demo ? 'demo' : 'live'}`);
+---

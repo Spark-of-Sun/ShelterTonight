@@ -1,0 +1,60 @@
+---
+import Base from '../layouts/Base.astro';
+import { dict } from '../lib/i18n';
+import { shelterTotals } from '../lib/tonight';
+const { lang, demo } = Astro.locals;
+const t = dict(lang);
+const n = await shelterTotals(demo);
+const num = (x: number) => x.toLocaleString(lang === 'es' ? 'es-US' : 'en-US');
+const empty = n?.shelters === 0;   // nobody to search for: send people to 211 instead of an empty list
+const err = Astro.url.searchParams.get('err');
+const g = Astro.url.searchParams.get('g') ?? '';
+---
+<Base>
+  <h1>{t.hero}</h1>
+  {n && <dl class="totals">
+    <div><dt>{demo ? t.nSheltersDemo : t.nShelters}</dt><dd>{num(n.shelters)}</dd></div>
+    <div><dt>{t.nBeds}</dt><dd>{num(n.beds)}</dd></div>
+  </dl>}
+  {n && n.rooms > 0 && <p class="muted" style="margin-top:0">{t.nRooms.replace('{all}', num(n.rooms))}</p>}
+  {empty && <div class="notice"><p style="margin-top:0"><strong>{t.emptyTitle}</strong> {t.emptyText}</p>
+    <div class="actions"><a class="btn" href="tel:211">{t.call} 211</a><a class="btn alt" href="/?mode=demo">{t.seeDemo}</a><a class="btn alt" href="/request-access">{t.addShelter}</a></div></div>}
+  {err === 'zip' && <p class="notice bad" role="alert">⚠️ {t.badZip}</p>}
+  {!empty && <form id="find" method="get" action="/results">
+    {demo && <input type="hidden" name="mode" value="demo" />}
+    <fieldset style="border:0;padding:0;margin:0">
+      <legend><h2 style="margin-top:0">{t.who}</h2></legend>
+      <div class="big-choice three">
+        <label><input type="radio" name="g" value="men" required checked={g === 'men'} /> <span aria-hidden="true">🧍‍♂️</span> {t.men}</label>
+        <label><input type="radio" name="g" value="women" checked={g === 'women'} /> <span aria-hidden="true">🧍‍♀️</span> {t.women}</label>
+        <label><input type="radio" name="g" value="families" checked={g === 'families'} /> <span aria-hidden="true">👨‍👩‍👧</span> {t.families}</label>
+      </div>
+    </fieldset>
+    <input type="hidden" name="lat" disabled />
+    <input type="hidden" name="lng" disabled />
+    <button type="button" id="loc" class="alt" style="width:100%;display:none">{t.useLocation}</button>
+    <p id="locmsg" class="notice warn" role="status" hidden></p>
+    <label class="f" for="q">{t.orType}</label>
+    <div class="row find">
+      <input id="q" name="q" type="text" inputmode="text" autocomplete="postal-code" placeholder={t.zipPlaceholder} maxlength="80" />
+      <button type="submit" style="flex:0 0 auto">{t.search}</button>
+    </div>
+  </form>}
+  {!empty && <script is:inline define:vars={{ fail: t.locFail, locating: t.locating, pick: t.who }}>
+    (function () {
+      var f = document.getElementById('find'), b = document.getElementById('loc'), m = document.getElementById('locmsg');
+      if (!navigator.geolocation) return;
+      b.style.display = '';
+      b.onclick = function () {
+        if (!f.querySelector('input[name=g]:checked')) { m.hidden = false; m.textContent = pick; return; }
+        m.hidden = false; m.textContent = locating;
+        navigator.geolocation.getCurrentPosition(function (p) {
+          // Rounded to about 1 km and sent in the form body, so it does not appear in web addresses or logs.
+          f.lat.disabled = f.lng.disabled = false;
+          f.lat.value = p.coords.latitude.toFixed(2); f.lng.value = p.coords.longitude.toFixed(2);
+          f.q.disabled = true; f.method = 'post'; f.submit();
+        }, function () { m.textContent = fail; f.q.focus(); }, { timeout: 15000, maximumAge: 600000 });
+      };
+    })();
+  </script>}
+</Base>

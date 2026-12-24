@@ -1,0 +1,59 @@
+---
+// API keys for the read-only shelter API. Only API accounts have them (up to 5 each); the database refuses staff accounts.
+import Staff from '../../layouts/Staff.astro';
+import { newKey } from '../../lib/open';
+const { db } = Astro.locals as any;
+const { data: allowed } = await db.rpc('is_api_account');
+if (!allowed) return Astro.redirect('/dash');
+let flash: { kind: 'ok' | 'warn' | 'bad'; text: string } | null = null;
+let shown: string | null = null;
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  if (fd.get('action') === 'create') {
+    const k = newKey();
+    const r = await db.rpc('create_api_key', { p_name: String(fd.get('name') ?? '').slice(0, 80), p_hash: k.hash, p_prefix: k.prefix });
+    if (!r.error && r.data?.result === 'ok') { shown = k.key; flash = { kind: 'ok', text: 'Key created. Copy it now: it is shown only once.' }; }
+    else flash = { kind: 'bad', text: r.data?.result === 'too_many' ? 'You can have 5 active keys. Revoke one first.' : 'Key not created.' };
+  } else if (fd.get('action') === 'revoke') {
+    const r = await db.rpc('revoke_api_key', { p_id: Number(fd.get('id')) });
+    flash = !r.error && r.data?.result === 'ok' ? { kind: 'ok', text: 'Key revoked. It stops working within a minute.' } : { kind: 'bad', text: 'Not revoked.' };
+  }
+}
+const { data: keys } = await db.from('api_keys').select('id, name, prefix, created_at, revoked_at').order('created_at', { ascending: false });
+const o = Astro.url.origin;
+const when = (d: string) => new Date(d).toLocaleString('en-US', { timeZone: 'America/Los_Angeles', month: 'short', day: 'numeric', year: 'numeric' });
+---
+<Staff title="API keys" eyebrow="🔑 API account" subtitle="Build apps with ShelterTonight shelter data." flash={flash}
+  help="Keys give read-only access to listed shelters: the same details visitors see. Keep a key on your server, not in public web pages. Limit: 10 requests per second per key.">
+  {shown && (
+    <div class="card rise" style="border:2px solid var(--teal)">
+      <h2>Your new key</h2>
+      <p><code style="font-size:1rem;word-break:break-all;user-select:all">{shown}</code></p>
+      <p class="muted small">Copy it now. ShelterTonight stores only a hash, so it cannot be shown again.</p>
+    </div>
+  )}
+  <div class="grid cols-2">
+    <form method="post" class="card rise"><input type="hidden" name="action" value="create" />
+      <h2>➕ Create a key</h2>
+      <label class="f">App name<input type="text" name="name" maxlength="80" placeholder="Example: Downtown outreach bot" required /></label>
+      <button class="btn" type="submit">Create key</button>
+    </form>
+    <div class="card rise" style="--i:1">
+      <h2>Your keys</h2>
+      {(keys ?? []).length === 0 && <p class="muted">No keys yet.</p>}
+      {(keys ?? []).map((k: any) => (
+        <form method="post" class="row" style="padding:.5rem 0;border-top:1px dashed var(--line)">
+          <input type="hidden" name="action" value="revoke" /><input type="hidden" name="id" value={k.id} />
+          <div class="grow"><strong>{k.name}</strong><div class="muted small"><code>{k.prefix}…</code> · created {when(k.created_at)}</div></div>
+          {k.revoked_at ? <span class="pill bad">Revoked</span>
+            : <button class="btn sm danger" type="submit" data-confirm={`Revoke "${k.name}"? Apps using it stop working.`}>Revoke</button>}
+        </form>
+      ))}
+    </div>
+  </div>
+  <div class="card rise" style="--i:2">
+    <h2>How to call the API</h2>
+    <pre style="white-space:pre-wrap;word-break:break-all">curl -H "X-API-Key: YOUR_KEY" "{o}/api/v1/shelters?zip=98101&group=women&open_now=1"</pre>
+    <p>Full guide: <a href="/developers">/developers</a></p>
+  </div>
+</Staff>

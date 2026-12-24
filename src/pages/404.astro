@@ -1,0 +1,9 @@
+---
+import Base from '../layouts/Base.astro';
+import { dict } from '../lib/i18n';
+const t = dict(Astro.locals.lang ?? 'en');
+---
+<Base title={t.notFound}>
+  <h1>🔎 {t.notFound}</h1>
+  <div class="actions"><a class="btn" href="/">🛏️ {t.tagline}</a><a class="btn alt" href="tel:211">📞 211</a></div>
+</Base>

@@ -1,0 +1,116 @@
+---
+import Base from '../../layouts/Base.astro';
+import { dict } from '../../lib/i18n';
+import { anon } from '../../lib/backend';
+import { freshness, ageText, clock, tel, mapsLink, isGroup, isShelterRef, shelterPath } from '../../lib/util';
+
+// /98104/pioneer-square-womens-place: ZIP code, then the shelter's name.
+const { area, name: id } = Astro.params;
+const lang = Astro.locals.lang;
+const t = dict(lang);
+const g = Astro.url.searchParams.get('g');
+if (!/^(\d{5}|[a-z]{2})$/i.test(area ?? '') || !isShelterRef(id)) return new Response(null, { status: 404 });
+// The code on a door poster: straight to free beds near this shelter.
+if (Astro.url.searchParams.has('near')) return Astro.redirect(`/s/${id}`);
+const { data: d, error } = await anon().rpc('shelter_public', { p_id: id });
+if (error) return Astro.redirect('/offline.html');
+if (!d) return Astro.redirect(`/s/${id}${isGroup(g) ? `?g=${g}` : ''}`);   // removed or hidden: show alternatives
+
+// Any other spelling, or an old ZIP code, moves to the one address.
+// A link opens the shelter in the mode it belongs to, so a sample is never shown as a real place.
+if (d.org.is_demo !== Astro.locals.demo || Astro.url.pathname !== shelterPath(d.shelter)) return Astro.redirect(`${shelterPath(d.shelter)}?mode=${d.org.is_demo ? 'demo' : 'live'}${isGroup(g) ? `&g=${g}` : ''}`);
+const s = d.shelter;
+const np = t.notProvided;
+const v = (x: any) => (x === null || x === undefined || x === '' ? np : x);
+const yn = (x: boolean | null) => (x === null || x === undefined ? np : x ? `✅ ${t.yes}` : `❌ ${t.no}`);
+const idText: Record<string, string> = { none: t.idNone, id: t.idId, referral: t.idRefOnly, id_or_referral: t.idOr };
+const hours = d.hours as { day: number; start: string; end: string }[];
+const sameAll = hours.length === 7 && hours.every((h) => h.start === hours[0].start && h.end === hours[0].end);
+const span = (h: any) => (h.start === h.end ? t.allDay : `${clock(h.start, lang)}–${clock(h.end, lang)}`);
+const groups = [s.serves_men && t.men, s.serves_women && t.women, s.serves_families && t.families].filter(Boolean).join(', ');
+const latest = (d.availability as any[]).map((a) => a.updated_at).filter(Boolean).sort().pop() ?? null;
+const bring = (s.what_to_bring ?? '').split('\n').filter(Boolean);
+const shareText = `${s.name}\n${s.address}${s.city ? ', ' + s.city : ''}\n📞 ${s.phone ?? ''}\n${t.lastUpdate}: ${latest ? new Date(latest).toLocaleString(lang === 'es' ? 'es-US' : 'en-US', { timeZone: s.timezone, dateStyle: 'short', timeStyle: 'short' }) : t.never}\n${Astro.url.origin}${shelterPath(s)}`;
+---
+<Base title={s.name}>
+  <p><a href={isGroup(g) ? `/results?g=${g}&from=${s.slug}` : '/'}>↩️ {t.back}</a></p>
+  <h1>{s.name}</h1>
+  <p class="muted">{d.org.name}</p>
+
+  {d.status?.status === 'closed' && <p class="notice bad">🚫 {t.tempClosed}{d.status.reason && `: ${d.status.reason}`}</p>}
+  <div class="card">
+    {(d.availability as any[]).length === 0 && <p>📞 {t.callCheck}</p>}
+    {(d.availability as any[]).map((a) => {
+      const fr = freshness(a.updated_at);
+      const unit = a.unit === 'rooms' ? t.roomsU : t.bedsU;
+      return (
+        <p style="margin:.25rem 0"><strong>{t[a.grp as 'men']}:</strong>{' '}
+          {fr === 'hidden' ? <span>📞 {t.callCheck}</span> : a.free_count === 0 ? <span class="bad">⛔ {t.full}</span> : <span class="ok"><strong>{a.free_count}</strong> {unit} {t.free}</span>}
+          {' '}{fr === 'confirmed' ? <span class="pill ok">✅ {t.confirmed}</span> : fr === 'callFirst' ? <span class="pill warn">⚠️ {t.callFirst}</span> : null}
+          <span class="muted"> {t.updated}: {ageText(a.updated_at, t)}</span></p>
+      );
+    })}
+    <p style="margin:.5rem 0 0">{d.intake.has_hours ? (d.intake.open_now ? (d.intake.closing_soon ? <span class="pill warn">⏳ {t.closingSoon}</span> : <span class="pill ok">🟢 {t.openIntake}</span>) : <span class="pill bad">🔴 {t.closedIntake}</span>) : null}</p>
+    <div class="actions">
+      {s.phone && <a class="btn" href={tel(s.phone)}>📞 {t.call} {s.phone}</a>}
+      <a class="btn alt" href={mapsLink(s.lat, s.lng)} rel="noopener">🗺️ {t.directions}</a>
+    </div>
+    <p class="muted" style="margin-bottom:0">{t.noHold}</p>
+  </div>
+
+  <h2>🚪 {t.entry}</h2>
+  <dl>
+    <dt>{t.checkin}</dt><dd>{hours.length === 0 ? np : sameAll ? span(hours[0]) : hours.map((h) => <div>{t.days[h.day]}: {span(h)}</div>)}{s.hours_note && <div class="muted">{s.hours_note}</div>}</dd>
+    <dt>{t.checkout}</dt><dd>{v(s.checkout_time)}</dd>
+    <dt>{t.idRef}</dt><dd>{s.id_policy ? idText[s.id_policy] : np}</dd>
+    <dt>{t.cost}</dt><dd>{v(s.cost)}</dd>
+    <dt>{t.gender}</dt><dd>{groups}{s.gender_policy && <div>{s.gender_policy}</div>}</dd>
+    <dt>{t.ages}</dt><dd>{v(s.age_limits)}</dd>
+  </dl>
+  <h2>🛌 {t.stay}</h2>
+  <dl>
+    <dt>{t.maxStay}</dt><dd>{v(s.max_stay)}</dd>
+    <dt>{t.curfew}</dt><dd>{v(s.curfew)}</dd>
+    <dt>{t.meals}</dt><dd>{v(s.meals)}</dd>
+    <dt>{t.showers}</dt><dd>{v(s.showers)}</dd>
+    <dt>{t.bags}</dt><dd>{v(s.bag_limits)}</dd>
+    <dt>{t.rules}</dt><dd>{v(s.main_rules)}</dd>
+  </dl>
+  <h2>♿ {t.access}</h2>
+  <dl>
+    <dt>{t.children}</dt><dd>{s.serves_families ? v(s.children_policy) : `❌ ${t.no}`}</dd>
+    <dt>{t.petsL}</dt><dd>{yn(s.accepts_pets)}{s.pet_policy && <div>{s.pet_policy}</div>}</dd>
+    <dt>{t.wheelL}</dt><dd>{yn(s.wheelchair)}</dd>
+    <dt>{t.langs}</dt><dd>{v(s.languages)}</dd>
+  </dl>
+  <h2>🚌 {t.travel}</h2>
+  <dl>
+    <dt>📍</dt><dd>{s.address}{s.city && `, ${s.city}`} {s.zip}</dd>
+    <dt>{t.landmark}</dt><dd>{v(s.landmark)}</dd>
+    <dt>{t.busStop}</dt><dd>{v(s.bus_stop)}</dd>
+    <dt>{t.busRoute}</dt><dd>{v(s.bus_route)}</dd>
+    <dt>{t.freeRide}</dt><dd>{v(s.free_ride)}</dd>
+    <dt>{t.howTo}</dt><dd>{v(s.directions)}</dd>
+  </dl>
+  <h2>🎒 {t.prep}</h2>
+  {bring.length ? <ul>{bring.map((b: string) => <li>☐ {b}</li>)}</ul> : <p>{np}</p>}
+  <h2>🔎 {t.trust}</h2>
+  <dl>
+    <dt>{t.org}</dt><dd>{d.org.name}{d.org.phone && <> · <a href={tel(d.org.phone)}>{d.org.phone}</a></>}</dd>
+    <dt>{t.lastUpdate}</dt><dd>{ageText(latest, t)}</dd>
+  </dl>
+
+  <h2>📤 {t.share}</h2>
+  <div class="actions">
+    <a class="btn alt" id="sms" href={`sms:?&body=${encodeURIComponent(shareText)}`}>💬 SMS</a>
+    <button type="button" class="alt" id="share" hidden>📤 {t.share}</button>
+  </div>
+  <details><summary>📝 Text</summary><pre style="white-space:pre-wrap;background:#fff;padding:.75rem;border:1px solid var(--line)">{shareText}</pre></details>
+  <div class="actions">
+    <a class="btn alt" href={`/s/${s.slug}${isGroup(g) ? `?g=${g}` : ''}`}>🛏️ {t.nearBeds}</a>
+    <a class="btn alt" href={`/report/${s.slug}`}>🚩 {t.report}</a>
+  </div>
+  <script is:inline define:vars={{ shareText, title: s.name }}>
+    if (navigator.share) { var b = document.getElementById('share'); b.hidden = false; b.onclick = function () { navigator.share({ title: title, text: shareText }).catch(function () {}); }; }
+  </script>
+</Base>

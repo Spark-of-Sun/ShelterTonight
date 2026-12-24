@@ -1,0 +1,43 @@
+---
+import Staff from '../../layouts/Staff.astro';
+import { ROLES } from '../../lib/roles';
+const rows: [string, boolean, boolean, string][] = [
+  ['Approve or suspend organizations', false, false, 'developer'],
+  ['Edit the organization profile', true, false, ''],
+  ['Invite or remove managers, choose one per shelter', true, false, ''],
+  ['Add a location', true, false, ''],
+  ['Approve a location (make it public)', true, false, ''],
+  ['Change address or groups served', true, false, ''],
+  ['Set capacity', true, false, ''],
+  ['Change free beds and check-in status', false, true, 'their own shelter only'],
+  ['See bed updates and history', true, true, 'manager: own shelter only'],
+  ['Handle and close wrong-information reports', true, false, 'managers answer questions about their own shelter'],
+];
+const faq = [
+  ['Why can\'t admins change bed counts?', 'So every number visitors see comes from someone at the front desk. The admin watches the overview and changes the manager when counts get old.'],
+  ['Why is my location not public?', 'New locations start hidden. An admin must press Approve in Locations. The organization must also be approved by a developer.'],
+  ['A count shows "Call to check". Why?', 'It is more than 24 hours old. The manager updates the number, or taps “Update status” if nothing changed, and it shows again.'],
+  ['The manager is off sick. What now?', 'The admin opens Team and gives the shelter to someone else, or invites a new manager. It works straight away.'],
+  ['A visitor reported wrong information. What now?', 'The admin sees it in Reports. For beds or check-in, the admin asks the manager with one tap and the answer comes back to Reports. For the address or rules, the admin edits the listing. Then the admin closes the report.'],
+  ['Where can I see what I did?', 'Open Activity in the menu. Every account has its own log. Admins also see what their managers did.'],
+  ['I was invited but see nothing.', 'Sign up or sign in with exactly the invited email and confirm it. Invitations link only to confirmed emails.'],
+  ['Can another organization see our data?', 'No. The database checks your organization and role on every request, so each organization sees only its own shelters, staff and reports.'],
+];
+---
+<Staff title="Roles & help" subtitle="Who can do what in ShelterTonight, in plain words." eyebrow="❓ Help">
+  <div class="grid cols-3" style="margin-bottom:1.25rem">
+    {(['manager', 'admin', 'developer'] as const).map((k, i) => (
+      <div class="card rise" style={`--i:${i}`}>
+        <div style="font-size:2.2rem">{ROLES[k].icon}</div><h2 style="margin-bottom:.2rem">{ROLES[k].name}</h2><p class="muted small" style="margin-top:0">{ROLES[k].who}</p>
+        <ul class="small" style="padding-left:1.1rem">{ROLES[k].can.map((c) => <li>{c}</li>)}</ul>
+      </div>
+    ))}
+  </div>
+  <div class="table-wrap rise" style="--i:3;margin-bottom:1.25rem"><table>
+    <thead><tr><th>Action</th><th>🏢 Admin</th><th>🛏️ Manager</th><th>Note</th></tr></thead>
+    <tbody>{rows.map(([a, ad, mg, note]) => <tr><td>{a}</td><td>{ad ? '✅' : '—'}</td><td>{mg ? '✅' : '—'}</td><td class="muted small">{note === 'developer' ? '🛠️ Developers only' : note}</td></tr>)}</tbody>
+  </table></div>
+  <div class="card rise" style="--i:4"><h2>Common questions</h2>
+    {faq.map(([q, a]) => <details style="padding:.6rem 0;border-top:1px dashed var(--line)"><summary style="cursor:pointer;font-weight:800">{q}</summary><p class="muted" style="margin:.4rem 0 0">{a}</p></details>)}
+  </div>
+</Staff>

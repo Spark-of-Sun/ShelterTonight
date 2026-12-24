@@ -1,0 +1,10 @@
+---
+// Old address of a shelter page. Sends people to /98104/pioneer-square-womens-place.
+import { anon } from '../../lib/backend';
+import { isShelterRef, shelterPath } from '../../lib/util';
+const { id } = Astro.params;
+if (!isShelterRef(id)) return Astro.redirect('/');
+const { data: d, error } = await anon().rpc('shelter_public', { p_id: id });
+if (error) return Astro.redirect('/offline.html');
+return Astro.redirect((d ? shelterPath(d.shelter) : `/s/${id}`) + Astro.url.search);
+---
